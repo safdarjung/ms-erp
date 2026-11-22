@@ -6,7 +6,7 @@
 
 import {
   ADDR_FIT_SCRIPT, FOOTER_CSS, INFO_CSS, LETTERHEAD_CSS, SHEET_CSS,
-  esc, inr, multiline, renderBankCell, renderLetterhead, renderSignCell, type LetterheadCompany,
+  esc, footerNote, inr, multiline, renderBankCell, renderLetterhead, renderSignCell, type LetterheadCompany,
 } from './document-template';
 
 export type StatementRow = {
@@ -188,10 +188,10 @@ ${renderLetterhead(d.company, 'STATEMENT OF ACCOUNT')}
         Please pay the balance due by bank transfer or UPI to the account alongside, quoting the bill number. Payments received after ${esc(d.period.to)} are not shown here.
       </td>
 ${renderBankCell(d.company.bank)}
-${renderSignCell(d.company.name)}
+${renderSignCell(d.company.name, d.company.signatory)}
     </tr>
   </table>
-  <div class="fine">Subject to Faridabad jurisdiction · E. &amp; O.E. · This is a computer-generated statement.</div>
+  <div class="fine">${footerNote(d.company)} · E. &amp; O.E. · This is a computer-generated statement.</div>
 </div>
 ${ADDR_FIT_SCRIPT}
 </body></html>`;

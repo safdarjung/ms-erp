@@ -12,7 +12,7 @@ export {
 export type {
   AssistantEvent, AssistantContext, ChatTurn, ChartSpec, QueryResult, StagedAction, StageResult, StagedDocMeta,
   EditField, EditItem, Attachment, AttachMime, GetDocumentInput, GetDocumentResult,
-  PriceHistoryInput, PriceHistoryResult, PriceHistoryLine, DraftMessageInput, DraftMessageResult, MessageDraft,
+  PriceHistoryInput, PriceHistoryResult, PriceHistoryLine, DraftMessageInput, DraftMessageResult, MessageDraft, PrintLayoutResult,
 } from './assistant-core';
 export { ACTION_TOOLS, ACTION_TOOL_NAMES, PAGE_TARGETS, DOCUMENT_TYPES, MESSAGE_PURPOSES, INSTANT_TOOLS } from './agent-tools';
 export type { DocumentType, MessagePurpose } from './agent-tools';

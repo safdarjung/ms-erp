@@ -48,6 +48,8 @@ export default async function QuotationDetail({
   const shareHref = `${appBaseUrl()}${sharePath('quotation', q.id, user.tenantId)}`;
   const waHref = waLink(cust?.phone,
     `Namaste${cust?.contactPerson ? ` ${cust.contactPerson}` : ''}, please find our quotation ${q.number} for ${formatINR(q.grandTotal)} (incl. GST): ${shareHref}\n— Team M.S. Enterprises`);
+  // No phone on the customer → offer the fix instead of a dead Share button.
+  const addPhoneHref = cust && !cust.phone && can(user, 'customer.edit') ? `/customers/${cust.id}?edit=1#edit-customer` : undefined;
   const gstRates = new Set(items.map((it) => Number(it.gstRate)));
   const oneRate = gstRates.size === 1 ? [...gstRates][0] : null;
   const mono = 'tabular-nums font-mono';
@@ -59,7 +61,7 @@ export default async function QuotationDetail({
           {sp.locked === 'bill' ? <>This quotation can’t be changed because a bill was already made from it. Change that bill instead, or use <b>Copy as new quotation</b>.</> : sp.locked === 'order' ? <>This quotation can’t be changed because the work was already ordered. Change that order instead, or use <b>Copy as new quotation</b>.</> : null}
         </div>
       )}
-      <p className="text-xs text-muted">Quotations, orders &amp; bills</p>
+      <Link href="/quotations" className="text-xs text-steel hover:underline">← Quotations</Link>
       <div className="flex items-start justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-start gap-3 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight font-mono">{q.number}</h1>
@@ -70,12 +72,15 @@ export default async function QuotationDetail({
             <Link href={`/orders/${q.convertedOrderId}`} className="text-sm text-ok hover:underline mt-1.5">Order made →</Link>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-wrap">
           {canEdit && !locked && <Link href={`/quotations/${q.id}/edit`} className="btn-ghost">Edit</Link>}
           <a href={pdfHref} target="_blank" rel="noreferrer" className="btn-ghost">Download PDF</a>
+          <a href={`${pdfHref}&as=proforma`} target="_blank" rel="noreferrer" className="btn-ghost" title="The same quotation printed as a proforma invoice — to ask for payment before the GST bill">Proforma invoice PDF</a>
           {waHref
             ? <a href={waHref} target="_blank" rel="noreferrer" className="btn-ghost">Share on WhatsApp</a>
-            : <button type="button" disabled className="btn-ghost opacity-50 cursor-not-allowed" title={NO_PHONE}>Share on WhatsApp</button>}
+            : addPhoneHref
+              ? <Link href={addPhoneHref} className="btn-ghost" title={NO_PHONE}>Add phone to share on WhatsApp</Link>
+              : <button type="button" disabled className="btn-ghost opacity-50 cursor-not-allowed" title={NO_PHONE}>Share on WhatsApp</button>}
           {can(user, 'quotation.create') && (
             <ConfirmButton
               action={duplicateQuotationAction}
@@ -132,7 +137,7 @@ export default async function QuotationDetail({
       <DocumentSavedStrip
         docLabel="Quotation" number={q.number} justSaved={justSaved} clearKeys={clearKeys}
         next={justSaved || q.status === 'draft' ? 'Next: send it to the customer →' : undefined}
-        pdfHref={pdfHref} waHref={waHref} waDisabledReason={NO_PHONE}
+        pdfHref={pdfHref} waHref={waHref} addPhoneHref={addPhoneHref}
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">

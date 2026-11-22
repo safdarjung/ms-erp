@@ -23,6 +23,7 @@ export function DesktopTable({ children, className = '' }: { children: ReactNode
  *   line 2  customer / company (bold)
  *   line 3  date · detail ………………… amount (tabular)
  *   actions full-width ghost buttons
+ * With `href`, a tap anywhere on the card (outside the actions) opens it.
  */
 export function ListCard({
   title, href, pill, line2, line3, amount, actions, className = '',
@@ -37,7 +38,7 @@ export function ListCard({
   className?: string;
 }) {
   const heading = href
-    ? <Link href={href} className="font-medium text-ink hover:text-accent hover:underline min-w-0 truncate">{title}</Link>
+    ? <Link href={href} className="font-medium text-ink hover:text-accent hover:underline min-w-0 truncate after:absolute after:inset-0 after:content-['']">{title}</Link>
     : <span className="font-medium text-ink min-w-0 truncate">{title}</span>;
   return (
     <div className={`card p-3 ${className}`}>
@@ -53,7 +54,7 @@ export function ListCard({
         </div>
       )}
       {actions && (
-        <div className="mt-2.5 flex flex-col gap-2 [&>a]:w-full [&>button]:w-full [&>form]:w-full [&>form>button]:w-full [&>a]:justify-center [&>button]:justify-center">
+        <div className="relative z-10 mt-2.5 flex flex-col gap-2 [&>a]:w-full [&>button]:w-full [&>form]:w-full [&>form>button]:w-full [&>a]:justify-center [&>button]:justify-center">
           {actions}
         </div>
       )}

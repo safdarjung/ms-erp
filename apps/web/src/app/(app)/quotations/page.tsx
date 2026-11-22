@@ -10,6 +10,7 @@ import { ExportLink } from '@/components/export-link';
 import { StatusPill } from '@/components/status-pill';
 import { MobileList, DesktopTable, ListCard, EmptyState } from '@/components/list-cards';
 import { AskAiLink } from '@/components/app-shell';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Quotations' };
 
@@ -45,7 +46,7 @@ export default async function QuotationsPage({
   const pdfHref = (id: string) => `/print/quotation/${id}?print=1`;
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       <p className="text-xs text-muted">{NAV_GROUPS.sales}</p>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
         <h1 className="text-2xl font-semibold tracking-tight">Quotations</h1>
@@ -97,7 +98,7 @@ export default async function QuotationsPage({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
+              <ClickableRow key={r.id} href={`/quotations/${r.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
                 <td className="font-mono text-xs whitespace-nowrap"><Link href={`/quotations/${r.id}`} className="text-steel hover:underline">{r.number}</Link></td>
                 <td className="whitespace-nowrap">{formatDate(r.docDate)}</td>
                 <td className="text-ink">{r.customerName ?? '—'}</td>
@@ -106,7 +107,7 @@ export default async function QuotationsPage({
                 <td className="text-right whitespace-nowrap">
                   <a href={pdfHref(r.id)} target="_blank" rel="noreferrer" className="text-steel text-xs hover:underline">Download PDF ↗</a>
                 </td>
-              </tr>
+              </ClickableRow>
             ))}
             {rows.length === 0 && empty(6)}
           </tbody>

@@ -1,6 +1,8 @@
 import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
+import { proformaNumber } from './format';
+import { applyPrintSettings, printSettingChanges, printSettingsInput, printSettingsOf } from './print-settings';
 import {
   computeGst, isInterstate, formatINR,
   customerInput, leadInput, quotationInput, invoiceInput, quotationItemInput, invoiceItemInput, columnDef,
@@ -24,7 +26,7 @@ import type { CurrentUser } from './auth';
 import {
   convertQuotationTx, convertQuotationToOrderTx, convertOrderToInvoiceTx,
   recordPaymentTx, deletePaymentTx, insertOrderTx,
-  getSupplierStateCode, insertInvoiceTx, insertQuotationTx,
+  getSupplierStateCode, insertInvoiceTx, insertQuotationTx, readLetterhead, writeLetterhead,
   updateInvoiceTx, updateOrderTx, updateQuotationTx, createLeadRecord,
 } from './documents';
 import {
@@ -110,7 +112,11 @@ const updateOrderDocInput = z.object({
   items: z.array(invoiceItemInput).min(1, 'Add at least one line').optional(),
   columnDefs: z.array(columnDef).max(MAX_DOC_COLUMNS).optional(),
 });
-const duplicateQuotationInput = quotationInput.extend({ quotationId: uuidField });
+// `proforma` is a print choice, not stored data: the saved record is an ordinary
+// quotation; the card and the PDF link present it as a proforma invoice.
+const aiQuotationInput = quotationInput.extend({ proforma: z.boolean().optional() });
+const duplicateQuotationInput = aiQuotationInput.extend({ quotationId: uuidField });
+const PROFORMA_NOTE = 'Proforma invoice — saved as a quotation; “Make bill” turns it into the GST bill';
 
 const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -282,6 +288,13 @@ const push = (details: KV[], label: string, value: string | number | null | unde
   }
 };
 
+/** Terms / notes on a new-document card, so nothing the AI wrote gets saved unseen. */
+const pushProse = (details: KV[], d: { terms?: string | null; notes?: string | null }) => {
+  const oneLine = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(' · ');
+  push(details, 'Terms', d.terms?.trim() ? oneLine(d.terms) : 'Standard terms from the letterhead');
+  push(details, 'Notes', d.notes ? oneLine(d.notes) : undefined);
+};
+
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const CUSTOMER_LABELS: Record<string, string> = {
@@ -429,8 +442,9 @@ function proseChange(label: string, before: string | null | undefined, after: st
   if (after === undefined) return undefined;
   const b = (before ?? '').trim(), a = after.trim();
   if (b === a) return undefined;
-  const n = (s: string) => s.split(/\r?\n/).filter((l) => l.trim()).length;
-  return { label, value: b ? `replaced (${n(b)} → ${n(a)} line${n(a) === 1 ? '' : 's'})` : `added (${n(a)} line${n(a) === 1 ? '' : 's'})` };
+  // Show the words that will be saved — the user must be able to read them before saying yes.
+  const oneLine = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(' · ');
+  return { label, value: a ? `changes to: ${oneLine(a)}` : `removed${label === 'Terms' ? ' — the standard terms will print' : ''}` };
 }
 
 // ── Stage: validate + preview + park as pending ─────────────────────────────
@@ -562,7 +576,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
     // ── Quotations ──────────────────────────────────────────────────────
     case 'create_quotation': {
       const folded = foldItems(input.items, readColumns(input.columnDefs));
-      const d = parseOrThrow(quotationInput, {
+      const d = parseOrThrow(aiQuotationInput, {
         ...input,
         docDate: input.docDate || todayIST(),
         terms: realNewlines(input.terms),
@@ -577,9 +591,11 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       push(details, 'Date', d.docDate);
       push(details, 'Validity', `${d.validityDays} days`);
       push(details, 'GST', gstLine(interstate));
+      pushProse(details, d);
+      if (d.proforma) push(details, 'Prints as', PROFORMA_NOTE);
       const grand = docTotalsDetails(details, interstate, d.items);
       return {
-        payload: d, title: withMoney(`New quotation for ${cust.name}`, grand), details,
+        payload: d, title: withMoney(`New ${d.proforma ? 'proforma invoice' : 'quotation'} for ${cust.name}`, grand), details,
         items: docItemsPreview(d.items, d.columnDefs),
         doc: { type: 'quotation', interstate, tooling: true },
       };
@@ -595,6 +611,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         customerId: input.customerId || q.customerId,
         docDate: input.docDate || todayIST(),
         validityDays: input.validityDays || q.validityDays,
+        proforma: input.proforma === true,
         terms: input.terms !== undefined ? realNewlines(input.terms) : (q.terms ?? undefined),
         notes: input.notes !== undefined ? realNewlines(input.notes) : (q.notes ?? undefined),
         items: resolved.items,
@@ -608,9 +625,11 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       push(details, 'Date', d.docDate);
       push(details, 'Validity', `${d.validityDays} days`);
       push(details, 'GST', gstLine(interstate));
+      pushProse(details, d);
+      if (d.proforma) push(details, 'Prints as', PROFORMA_NOTE);
       const grand = docTotalsDetails(details, interstate, d.items);
       return {
-        payload: d, title: withMoney(`New quotation for ${cust.name} — copy of ${q.number}`, grand), details,
+        payload: d, title: withMoney(`New ${d.proforma ? 'proforma invoice' : 'quotation'} for ${cust.name} — copy of ${q.number}`, grand), details,
         items: docItemsPreview(d.items, d.columnDefs), changes: resolved.changes,
         doc: { type: 'quotation', interstate, tooling: true },
       };
@@ -701,6 +720,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       push(details, 'Date', d.docDate);
       push(details, 'PO number', d.poRef);
       push(details, 'GST', gstLine(interstate));
+      pushProse(details, d);
       const grand = docTotalsDetails(details, interstate, d.items);
       return {
         payload: d, title: withMoney(`New bill for ${cust.name}`, grand), details,
@@ -918,6 +938,18 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         payload: d, title: `${d.status === 'archived' ? 'Archive' : 'Restore'} customer “${cur.name}”`,
         details: [{ label: 'Status', value: `${label(cur.status)} → ${label(d.status)}` }],
         warning: d.status === 'archived' ? 'Archived customers are hidden from lists. You can restore them any time.' : undefined,
+      };
+    }
+    case 'update_print_layout': {
+      // A model sometimes sends "" for fields it isn't changing — never let that blank the letterhead.
+      const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== '' && v !== null && v !== undefined));
+      const patch = parseOrThrow(printSettingsInput, { ...given, ...(given.defaultTerms !== undefined ? { defaultTerms: realNewlines(given.defaultTerms) } : {}) });
+      const cur = printSettingsOf(await readLetterhead(tx));
+      const details = printSettingChanges(cur, patch);
+      if (!details.length) throw new Error('That is already how the documents print — there is nothing to change.');
+      return {
+        payload: patch, title: 'Change how bills & quotations print', details,
+        warning: 'This changes every printed document, old and new.',
       };
     }
     default:
@@ -1246,12 +1278,14 @@ async function performAction(tx: Tx, u: U, kind: string, payload: unknown): Prom
       };
     }
     case 'create_quotation': {
-      const d = quotationInput.parse(payload);
+      const d = aiQuotationInput.parse(payload);
       const created = await insertQuotationTx(tx, u, d);
       return {
-        message: `Quotation ${created.number} saved — ${formatINR(created.grand)} with GST.`,
+        message: d.proforma
+          ? `Proforma invoice ${proformaNumber(created.number)} saved (quotation ${created.number}) — ${formatINR(created.grand)} with GST.`
+          : `Quotation ${created.number} saved — ${formatINR(created.grand)} with GST.`,
         entity: { type: 'quotation', id: created.id }, path: `/quotations/${created.id}`,
-        printPath: `/print/quotation/${created.id}`,
+        printPath: `/print/quotation/${created.id}${d.proforma ? '?as=proforma' : ''}`,
         revalidate: ['/quotations', `/quotations/${created.id}`, '/dashboard'],
       };
     }
@@ -1260,9 +1294,11 @@ async function performAction(tx: Tx, u: U, kind: string, payload: unknown): Prom
       const [src] = await tx.select({ number: quotation.number }).from(quotation).where(eq(quotation.id, quotationId)).limit(1);
       const created = await insertQuotationTx(tx, u, d);
       return {
-        message: `Quotation ${created.number} saved as a copy of ${src?.number ?? 'the original'} — ${formatINR(created.grand)} with GST.`,
+        message: d.proforma
+          ? `Proforma invoice ${proformaNumber(created.number)} saved (quotation ${created.number}, a copy of ${src?.number ?? 'the original'}) — ${formatINR(created.grand)} with GST.`
+          : `Quotation ${created.number} saved as a copy of ${src?.number ?? 'the original'} — ${formatINR(created.grand)} with GST.`,
         entity: { type: 'quotation', id: created.id }, path: `/quotations/${created.id}`,
-        printPath: `/print/quotation/${created.id}`,
+        printPath: `/print/quotation/${created.id}${d.proforma ? '?as=proforma' : ''}`,
         revalidate: ['/quotations', `/quotations/${created.id}`, '/dashboard'],
       };
     }
@@ -1418,6 +1454,15 @@ async function performAction(tx: Tx, u: U, kind: string, payload: unknown): Prom
         message: `Customer “${cur.name}” ${d.status === 'archived' ? 'archived' : 'restored'}.`,
         entity: { type: 'customer', id: d.id }, path: `/customers/${d.id}`,
         revalidate: ['/customers', `/customers/${d.id}`, '/dashboard'],
+      };
+    }
+    case 'update_print_layout': {
+      const patch = printSettingsInput.parse(payload);
+      await writeLetterhead(tx, u.tenantId, applyPrintSettings(await readLetterhead(tx), patch));
+      return {
+        message: 'Print layout saved — every document now prints this way.',
+        path: '/settings/layout',
+        revalidate: ['/settings/layout', '/quotations/new', '/invoices/new'],
       };
     }
     default:

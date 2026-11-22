@@ -73,7 +73,9 @@ export default async function GuidePage() {
             ['Past rates', 'While typing an item on a quotation, past prices pop up. Or ask: “blanking die ka last rate?”'],
             ['Today’s summary', 'The Home screen tells you in plain words what to chase today.'],
             ['Share a PDF', 'Share on WhatsApp now sends a link the customer can open without any login.'],
-            ['Search anything', 'The search box at the top finds a customer, phone number, bill or quotation number.'],
+            ['Change how bills look', 'Settings → Print layout: letterhead, bank details, standard terms, which columns print. Or ask AI: “bank account number badal do”.'],
+            ['Proforma invoice', 'Open a quotation and tap Proforma invoice PDF — or ask AI: “Sharma Auto ke liye proforma invoice banao”. It is kept under Quotations; Make bill turns it into the GST bill.'],
+            ['Search anything', 'The search box at the top finds a customer, phone number, bill or quotation number — or an item name like “blanking die”.'],
             ['Statement & receipts', 'Every customer page has a Statement PDF; every payment has a Receipt.'],
           ].map(([t, d]) => (
             <li key={t} className="card p-3"><div className="font-medium text-ink text-sm">{t}</div><div className="text-xs text-muted mt-0.5">{d}</div></li>

@@ -638,7 +638,10 @@ export async function dashboardData() {
     const recentInvoices = await tx.select({
       id: taxInvoice.id, number: taxInvoice.number, docDate: taxInvoice.docDate,
       status: taxInvoice.status, grandTotal: taxInvoice.grandTotal, customerName: customer.name,
+      dueDate: taxInvoice.dueDate, received: sql<string>`coalesce(sum(${payment.amount}), 0)`,
     }).from(taxInvoice).leftJoin(customer, eq(taxInvoice.customerId, customer.id))
+      .leftJoin(payment, eq(payment.invoiceId, taxInvoice.id))
+      .groupBy(taxInvoice.id, customer.name)
       .orderBy(desc(taxInvoice.createdAt)).limit(5);
 
     return {
@@ -659,7 +662,9 @@ export async function dashboardData() {
       overdueInvoices,
       followupLeads,
       recentQuotations,
-      recentInvoices,
+      recentInvoices: recentInvoices.map(({ dueDate, received, ...r }) => ({
+        ...r, status: paymentStatus({ status: r.status, grandTotal: Number(r.grandTotal), received: Number(received), dueDate }).state,
+      })),
       staleQuotes: staleQuotes.map((q) => ({
         ...q, days: Math.max(0, Math.floor((now.getTime() - q.sentAt.getTime()) / 86_400_000)),
       })),

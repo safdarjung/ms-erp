@@ -7,7 +7,7 @@ export type NavKey =
   | 'leads' | 'inbox' | 'customers'
   | 'quotations' | 'orders' | 'invoices'
   | 'search'
-  | 'users' | 'channels' | 'outreach' | 'ai' | 'password' | 'guide';
+  | 'users' | 'channels' | 'outreach' | 'layout' | 'ai' | 'password' | 'guide';
 
 export const NAV: Record<NavKey, { href: string; label: string }> = {
   dashboard: { href: '/dashboard', label: 'Home' },
@@ -22,6 +22,7 @@ export const NAV: Record<NavKey, { href: string; label: string }> = {
   users: { href: '/settings/users', label: 'Staff' },
   channels: { href: '/settings/channels', label: 'Email enquiry setup' },
   outreach: { href: '/settings/outreach', label: 'WhatsApp message' },
+  layout: { href: '/settings/layout', label: 'Print layout' },
   ai: { href: '/settings/ai', label: 'AI activity' },
   password: { href: '/settings/password', label: 'Change password' },
   guide: { href: '/guide', label: 'Help & guide' },

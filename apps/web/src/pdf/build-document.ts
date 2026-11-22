@@ -1,6 +1,6 @@
 import { amountInWords, stateLabel, type Letterhead } from '@ms/core';
 import { buildTaxLines, type DocumentData } from './document-template';
-import { formatDate } from '@/lib/format';
+import { formatDate, proformaNumber } from '@/lib/format';
 
 // Turns stored quotation / bill rows into the template's DocumentData. Shared by
 // the logged-in print routes and the public share links so a customer opening a
@@ -12,13 +12,27 @@ type ItemRow = {
 };
 type CustomerRow = { name: string; address: string | null; gstin: string | null; stateCode: string | null } | null;
 
-function company(lh: Letterhead | null): DocumentData['company'] {
+/** The letterhead block every printed document shares (documents, statement, receipt). */
+export function company(lh: Letterhead | null): DocumentData['company'] {
   return {
     name: lh?.name ?? 'M.S. ENTERPRISES',
     factory: lh?.factory ?? '',
     office: lh?.office ?? '',
     gstin: lh?.gstin ?? '',
     bank: lh?.bank ?? { name: '', acNo: '', ifsc: '' },
+    accent: lh?.layout?.accent,
+    signatory: lh?.layout?.signatory,
+    footerNote: lh?.layout?.footerNote,
+  };
+}
+
+/** Print-layout choices from Settings. A GST bill always prints HSN, whatever the setting. */
+function layoutOf(lh: Letterhead | null, taxInvoice: boolean): DocumentData['layout'] {
+  const l = lh?.layout;
+  return {
+    showHsn: taxInvoice || l?.showHsnOnQuotations !== false,
+    showUom: l?.showUom !== false,
+    showBank: l?.showBank !== false,
   };
 }
 
@@ -65,6 +79,7 @@ export function invoiceDocumentData(data: {
   return {
     docLabel: inv.type === 'proforma' ? 'PROFORMA INVOICE' : 'TAX INVOICE',
     company: company(lh),
+    layout: layoutOf(lh, true),
     buyer: buyer(cust),
     number: inv.number,
     meta,
@@ -93,20 +108,23 @@ export function quotationDocumentData(data: {
   items: ItemRow[];
   customer: CustomerRow;
   letterhead: Letterhead | null;
-}): DocumentData {
+}, as?: 'proforma'): DocumentData {
   const { quotation: q, items, customer: cust, letterhead: lh } = data;
+  const proforma = as === 'proforma';
   const validTill = new Date(q.docDate.getTime() + q.validityDays * 86_400_000);
   const meta: DocumentData['meta'] = [
     { label: 'Date', value: formatDate(q.docDate) },
     { label: 'Valid Until', value: `${formatDate(validTill)} (${q.validityDays} days)` },
   ];
+  if (proforma) meta.push({ label: 'Quotation Ref.', value: q.number });
   if (q.placeOfSupply) meta.push({ label: 'Place of Supply', value: stateLabel(q.placeOfSupply) });
   meta.push({ label: 'Tax Type', value: q.isInterstate ? 'IGST (inter-state)' : 'CGST + SGST' });
   return {
-    docLabel: 'QUOTATION',
+    docLabel: proforma ? 'PROFORMA INVOICE' : 'QUOTATION',
     company: company(lh),
+    layout: layoutOf(lh, false),
     buyer: buyer(cust),
-    number: q.number,
+    number: proforma ? proformaNumber(q.number) : q.number,
     meta,
     columns: q.columnDefs ?? [],
     items: itemsOf(items, true),

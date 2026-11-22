@@ -12,6 +12,7 @@ import { WhatsappButton } from '@/components/whatsapp-button';
 import { MobileList, DesktopTable, ListCard, EmptyState } from '@/components/list-cards';
 import { AskAiLink } from '@/components/app-shell';
 import { CustomerForm } from './customer-form';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Customers' };
 
@@ -59,7 +60,7 @@ export default async function CustomersPage({
   );
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       <p className="text-xs text-muted">{NAV_GROUPS.crm}</p>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
         <h1 className="text-2xl font-semibold tracking-tight">Customers</h1>
@@ -127,7 +128,7 @@ export default async function CustomersPage({
             {rows.map((c) => {
               const wa = waHref(c.phone);
               return (
-                <tr key={c.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
+                <ClickableRow key={c.id} href={`/customers/${c.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
                   <td className="font-medium text-ink">
                     <Link href={`/customers/${c.id}`} className="hover:text-accent hover:underline">{c.name}</Link>
                     {c.status === 'archived' && <StatusPill status="archived" label="Archived" className="ml-2" />}
@@ -145,7 +146,7 @@ export default async function CustomersPage({
                   <td className="text-muted">{stateName(c.stateCode)}</td>
                   <td className="font-mono text-xs">{c.gstin ?? '—'}</td>
                   <td className="text-right whitespace-nowrap">{termsLabel(c.creditTermsDays)}</td>
-                </tr>
+                </ClickableRow>
               );
             })}
             {rows.length === 0 && empty(6)}

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { useToast } from './toast';
 import { clearFormDraft } from './use-form-draft';
@@ -10,7 +11,7 @@ import { clearFormDraft } from './use-form-draft';
  * Optionally shows a "Next: send it to the customer" strip with PDF / WhatsApp.
  */
 export function DocumentSavedStrip({
-  docLabel, number, justSaved, clearKeys, next, pdfHref, waHref, waDisabledReason,
+  docLabel, number, justSaved, clearKeys, next, pdfHref, waHref, addPhoneHref,
 }: {
   docLabel: 'Quotation' | 'Bill' | 'Order';
   number: string;
@@ -21,7 +22,8 @@ export function DocumentSavedStrip({
   next?: string;
   pdfHref?: string;
   waHref?: string | null;
-  waDisabledReason?: string;
+  /** Where to add the customer's phone when there is none to share to. */
+  addPhoneHref?: string;
 }) {
   const toast = useToast();
   const done = useRef(false);
@@ -49,7 +51,7 @@ export function DocumentSavedStrip({
         {pdfHref && <a href={pdfHref} target="_blank" rel="noreferrer" className="btn-ghost text-xs">Download PDF</a>}
         {waHref
           ? <a href={waHref} target="_blank" rel="noreferrer" className="btn text-xs bg-[#25D366] hover:bg-[#20bd5a] text-white">Share on WhatsApp</a>
-          : <button type="button" disabled className="btn text-xs bg-[#25D366]/50 text-white cursor-not-allowed" title={waDisabledReason ?? "Add the customer's phone to share"}>Share on WhatsApp</button>}
+          : addPhoneHref && <Link href={addPhoneHref} className="btn-ghost text-xs">Add phone to share on WhatsApp</Link>}
       </span>
     </div>
   );

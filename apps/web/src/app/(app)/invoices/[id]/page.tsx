@@ -47,6 +47,8 @@ export default async function InvoiceDetail({
   const shareHref = cancelled ? null : `${appBaseUrl()}${sharePath('invoice', inv.id, user.tenantId)}`;
   const waHref = shareHref ? waLink(cust?.phone,
     `Namaste${cust?.contactPerson ? ` ${cust.contactPerson}` : ''}, please find our bill ${inv.number} for ${formatINR(grand)} (incl. GST)${inv.dueDate ? `, due ${formatDate(inv.dueDate)}` : ''}: ${shareHref}\n— Team M.S. Enterprises`) : null;
+  // No phone on the customer → offer the fix instead of a dead Share button.
+  const addPhoneHref = !cancelled && cust && !cust.phone && can(user, 'customer.edit') ? `/customers/${cust.id}?edit=1#edit-customer` : undefined;
   const gstRates = new Set(items.map((it) => Number(it.gstRate)));
   const oneRate = gstRates.size === 1 ? [...gstRates][0] : null;
   const mono = 'tabular-nums font-mono';
@@ -55,10 +57,10 @@ export default async function InvoiceDetail({
     <div className="max-w-4xl">
       {sp.locked && (
         <div role="status" className="mb-4 rounded-lg border border-warn/40 bg-warn-soft/60 px-4 py-3 text-sm text-ink">
-          {sp.locked === 'cancelled' ? <>This bill is cancelled, so it can’t be changed. Make a new bill if you need to charge again.</> : null}
+          {sp.locked === 'cancelled' ? <>This bill is cancelled. Tap <b>Reopen this bill</b> at the bottom to change it, or make a new bill.</> : null}
         </div>
       )}
-      <p className="text-xs text-muted">Quotations, orders &amp; bills</p>
+      <Link href="/invoices" className="text-xs text-steel hover:underline">← Bills</Link>
       <div className="flex items-start justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight font-mono">{inv.number}</h1>
@@ -66,19 +68,21 @@ export default async function InvoiceDetail({
             ? <StatusPill status="cancelled" label={INVOICE_STATUS_LABELS[inv.status as InvoiceStatus] ?? inv.status} />
             : <StatusPill status={ps.state} label={PAYMENT_STATE_LABELS[ps.state]} />}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-wrap">
           {canEdit && !cancelled && <Link href={`/invoices/${inv.id}/edit`} className="btn-ghost">Edit</Link>}
           <a href={pdfHref} target="_blank" rel="noreferrer" className="btn-primary">Download PDF</a>
           {waHref
             ? <a href={waHref} target="_blank" rel="noreferrer" className="btn-ghost">Share on WhatsApp</a>
-            : <button type="button" disabled className="btn-ghost opacity-50 cursor-not-allowed" title={NO_PHONE}>Share on WhatsApp</button>}
+            : addPhoneHref
+              ? <Link href={addPhoneHref} className="btn-ghost" title={NO_PHONE}>Add phone to share on WhatsApp</Link>
+              : <button type="button" disabled className="btn-ghost opacity-50 cursor-not-allowed" title={NO_PHONE}>Share on WhatsApp</button>}
         </div>
       </div>
 
       <DocumentSavedStrip
         docLabel="Bill" number={inv.number} justSaved={justSaved} clearKeys={clearKeys}
         next={justSaved && !cancelled ? 'Next: send it to the customer →' : undefined}
-        pdfHref={pdfHref} waHref={waHref} waDisabledReason={NO_PHONE}
+        pdfHref={pdfHref} waHref={waHref} addPhoneHref={addPhoneHref}
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -150,12 +154,26 @@ export default async function InvoiceDetail({
             action={cancelInvoiceAction}
             fields={{ id: inv.id }}
             title="Cancel this bill?"
-            body="The bill will be marked cancelled. Payments already recorded stay on record. This can't be undone."
+            body="The bill will be marked cancelled. Payments already recorded stay on record. You can reopen it later."
             confirmLabel="Yes, cancel bill"
             pendingLabel="Cancelling…"
             toastOk={`Bill ${inv.number} cancelled`}
           >
             Cancel this bill
+          </ConfirmButton>
+        )}
+        {canEdit && cancelled && (
+          <ConfirmButton
+            action={cancelInvoiceAction}
+            fields={{ id: inv.id, reopen: '1' }}
+            variant="primary"
+            title="Reopen this bill?"
+            body="The bill goes back to being a live bill — it counts in money to collect again, and you can edit it."
+            confirmLabel="Yes, reopen bill"
+            pendingLabel="Reopening…"
+            toastOk={`Bill ${inv.number} reopened`}
+          >
+            Reopen this bill
           </ConfirmButton>
         )}
       </div>

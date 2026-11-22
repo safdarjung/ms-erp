@@ -87,7 +87,7 @@ export function ConfirmButton({
     <>
       <button ref={triggerRef} type="button" className={className} onClick={() => setOpen(true)}>{children}</button>
       {open && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4" onClick={(e) => e.stopPropagation()}>
           <div className="absolute inset-0 bg-scrim/40" onClick={() => !pending && setOpen(false)} aria-hidden />
           <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby={body ? 'confirm-body' : undefined}
             className="relative card w-full max-w-sm p-5 shadow-2xl toast-in">

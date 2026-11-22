@@ -7,7 +7,7 @@ import { withTenant, tenant } from '@ms/db';
 import { getCurrentUser } from '@/lib/auth';
 import { checkAiRateLimit, executeAnalyticsQuery, recordAiUsage } from '@/lib/ai';
 import { getDocumentSnapshot, stageAction } from '@/lib/agent';
-import { draftMessageForAssistant, priceHistoryForAssistant } from '@/lib/agent-instant';
+import { draftMessageForAssistant, priceHistoryForAssistant, getPrintLayoutForAssistant } from '@/lib/agent-instant';
 import { appBaseUrl } from '@/lib/share';
 
 export const runtime = 'nodejs';
@@ -109,12 +109,14 @@ export async function POST(req: Request): Promise<Response> {
           userName: user.name,
           today: new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: 'Asia/Kolkata' }).format(new Date()),
           pageContext,
+          userText: history.filter((m) => m.role === 'user').at(-1)?.content,
           permissions: user.permissions,
           executeQuery: (wrapped) => executeAnalyticsQuery(user.tenantId, user.userId, wrapped),
           stageAction: (kind, input) => stageAction(user, kind, input),
           getDocument: (input) => getDocumentSnapshot(user, input),
           priceHistory: (input) => priceHistoryForAssistant(user, input),
           draftMessage: (input) => draftMessageForAssistant(user, input, baseUrl),
+          getPrintLayout: () => getPrintLayoutForAssistant(user),
           signal: abort.signal,
         });
         for await (const ev of events) {

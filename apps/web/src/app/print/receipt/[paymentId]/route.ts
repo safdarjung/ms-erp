@@ -4,6 +4,7 @@ import { getPaymentReceiptData } from '@/lib/queries-print';
 import { balanceAfterPayment, receiptRef } from '@/lib/statement-ledger';
 import { renderReceiptHTML, type ReceiptData } from '@/pdf/receipt-template';
 import { formatDate } from '@/lib/format';
+import { company } from '@/pdf/build-document';
 
 // Renders a receipt for one recorded payment on the letterhead.
 // ?print=1 auto-opens the browser print dialog (Save as PDF).
@@ -33,13 +34,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ paymentId: 
 
   const amount = Number(p.amount);
   const doc: ReceiptData = {
-    company: {
-      name: lh?.name ?? 'M.S. ENTERPRISES',
-      factory: lh?.factory ?? '',
-      office: lh?.office ?? '',
-      gstin: lh?.gstin ?? '',
-      bank: lh?.bank ?? { name: '', acNo: '', ifsc: '' },
-    },
+    company: company(lh),
     receiptNo: receiptRef(p.id, p.paidOn.toISOString()),
     date: formatDate(p.paidOn),
     receivedFrom: {

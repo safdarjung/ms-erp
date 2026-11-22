@@ -38,7 +38,15 @@ export type DocumentData = {
     office: string;
     gstin: string;
     bank: { name: string; acNo: string; ifsc: string };
+    /** Name-band colour (`#rrggbb`); omitted = the standard teal. */
+    accent?: string;
+    /** Words under the signature line; omitted = "Authorised Signatory". */
+    signatory?: string;
+    /** Small bottom line; omitted = "Subject to Faridabad jurisdiction". */
+    footerNote?: string;
   };
+  /** Print-layout choices from Settings; omitted = show everything. */
+  layout?: { showHsn?: boolean; showUom?: boolean; showBank?: boolean };
   buyer: {
     name: string;
     addressLines: string[];
@@ -175,8 +183,11 @@ export type LetterheadCompany = DocumentData['company'];
 
 /** Letterhead band + address + rule + document title (the `<header>`). */
 export function renderLetterhead(company: LetterheadCompany, docLabel: string): string {
+  // The band is the accent at ~12% strength so any colour stays a soft tint.
+  const band = company.accent ? ` style="background:${esc(company.accent)}1f"` : '';
+  const name = company.accent ? ` style="color:${esc(company.accent)}"` : '';
   return `  <header>
-    <div class="band"><div class="name">${esc(company.name)}</div></div>
+    <div class="band"${band}><div class="name"${name}>${esc(company.name)}</div></div>
     <div class="addr">
       <div>${esc(company.factory)}</div>
       <div class="row"><span>${esc(company.office)}</span><span class="gst">GSTIN&nbsp;: ${esc(company.gstin)}</span></div>
@@ -185,6 +196,9 @@ export function renderLetterhead(company: LetterheadCompany, docLabel: string): 
     <div class="doctype">${esc(docLabel)}</div>
   </header>`;
 }
+
+/** The small bottom line every printed document shares (already escaped). */
+export const footerNote = (company: LetterheadCompany): string => esc(company.footerNote || 'Subject to Faridabad jurisdiction');
 
 /** "Our Bank Details" footer cell. */
 export function renderBankCell(bank: LetterheadCompany['bank']): string {
@@ -197,11 +211,11 @@ export function renderBankCell(bank: LetterheadCompany['bank']): string {
 }
 
 /** "For <company> / Authorised Signatory" footer cell. */
-export function renderSignCell(companyName: string): string {
+export function renderSignCell(companyName: string, signatory?: string): string {
   return `      <td class="sign">
         <div class="signin">
           <div class="for">For ${esc(companyName)}</div>
-          <div class="who">Authorised Signatory</div>
+          <div class="who">${esc(signatory || 'Authorised Signatory')}</div>
         </div>
       </td>`;
 }
@@ -227,12 +241,15 @@ export function renderDocumentHTML(d: DocumentData): string {
   // "Material: D2 · Hardness: 58–60 HRC" so a die with six specs still fits A4.
   const { tableCols } = splitColumns(d.columns);
   const K = tableCols.length;
-  // Columns: S.No | Description | …custom | HSN | Qty | UOM | Rate | Amount.
-  const NCOL = 7 + K;
+  const showHsn = d.layout?.showHsn !== false;
+  const showUom = d.layout?.showUom !== false;
+  // Columns: S.No | Description | …custom | HSN? | Qty | UOM? | Rate | Amount.
+  const NCOL = 5 + K + (showHsn ? 1 : 0) + (showUom ? 1 : 0);
 
   // Column widths (%). Fixed for the numeric/code columns; Description + custom
   // columns share the remainder, Description weighted 2× so it stays widest.
-  const fixed = { sno: 5, hsn: 9, qty: 6, uom: 6, rate: 11, amount: 12 };
+  // With no unit column the unit prints beside the quantity ("2 NOS"), so Qty gets its width.
+  const fixed = { sno: 5, hsn: showHsn ? 9 : 0, qty: showUom ? 6 : 12, uom: showUom ? 6 : 0, rate: 11, amount: 12 };
   const flex = 100 - (fixed.sno + fixed.hsn + fixed.qty + fixed.uom + fixed.rate + fixed.amount);
   const descW = (flex * 2) / (2 + K);
   const custW = K ? flex / (2 + K) : 0;
@@ -240,16 +257,16 @@ export function renderDocumentHTML(d: DocumentData): string {
     `<col style="width:${fixed.sno}%">`,
     `<col style="width:${descW.toFixed(2)}%">`,
     ...tableCols.map(() => `<col style="width:${custW.toFixed(2)}%">`),
-    `<col style="width:${fixed.hsn}%">`,
+    ...(showHsn ? [`<col style="width:${fixed.hsn}%">`] : []),
     `<col style="width:${fixed.qty}%">`,
-    `<col style="width:${fixed.uom}%">`,
+    ...(showUom ? [`<col style="width:${fixed.uom}%">`] : []),
     `<col style="width:${fixed.rate}%">`,
     `<col style="width:${fixed.amount}%">`,
   ].join('');
 
   const theadHtml = `<th>S.No</th><th>Description</th>${
     tableCols.map((c) => `<th>${esc(c.label)}</th>`).join('')
-  }<th>HSN/SAC</th><th>Qty</th><th>UOM</th><th>Rate (₹)</th><th>Amount (₹)</th>`;
+  }${showHsn ? '<th>HSN/SAC</th>' : ''}<th>Qty</th>${showUom ? '<th>UOM</th>' : ''}<th>Rate (₹)</th><th>Amount (₹)</th>`;
 
   const renderRow = (it: DocItem, sn: number) => {
     const specs = formatSpecs(itemSpecs(d.columns, it.attributes));
@@ -260,9 +277,9 @@ export function renderDocumentHTML(d: DocumentData): string {
           specs ? `<div class="spec">${esc(specs)}</div>` : ''
         }${it.isTooling ? '<div class="sub">One-time tooling charge</div>' : ''}</td>
         ${tableCols.map((c) => `<td class="c">${esc(it.attributes?.[c.id] ?? '')}</td>`).join('')}
-        <td class="c mono">${esc(it.hsn)}</td>
-        <td class="r">${qty(it.qty)}</td>
-        <td class="c">${esc(it.uom)}</td>
+        ${showHsn ? `<td class="c mono">${esc(it.hsn)}</td>` : ''}
+        <td class="r">${qty(it.qty)}${showUom ? '' : ` ${esc(it.uom)}`}</td>
+        ${showUom ? `<td class="c">${esc(it.uom)}</td>` : ''}
         <td class="r">${inr(it.rate)}</td>
         <td class="r">${inr(it.amount)}</td>
       </tr>`;
@@ -371,7 +388,7 @@ ${renderLetterhead(d.company, d.docLabel)}
         ${d.buyer.stateLabel ? `<div>State : ${esc(d.buyer.stateLabel)}</div>` : ''}
       </td>
       <td>
-        <div class="metarow docno"><span>${d.docLabel === 'QUOTATION' ? 'Quotation No.' : 'Invoice No.'}</span><b>${esc(d.number)}</b></div>
+        <div class="metarow docno"><span>${d.docLabel === 'QUOTATION' ? 'Quotation No.' : d.docLabel === 'PROFORMA INVOICE' ? 'Proforma No.' : 'Invoice No.'}</span><b>${esc(d.number)}</b></div>
         ${metaRows}
       </td>
     </tr>
@@ -410,11 +427,11 @@ ${renderLetterhead(d.company, d.docLabel)}
         <div class="boxlab">Terms &amp; Conditions</div>
         ${termsHtml}
       </td>
-${renderBankCell(b)}
-${renderSignCell(d.company.name)}
+${d.layout?.showBank === false ? '' : renderBankCell(b)}
+${renderSignCell(d.company.name, d.company.signatory)}
     </tr>
   </table>
-  <div class="fine">Subject to Faridabad jurisdiction · E. &amp; O.E.${d.docLabel === 'QUOTATION' ? '' : ' · This is a computer-generated invoice.'}</div>
+  <div class="fine">${footerNote(d.company)} · E. &amp; O.E.${d.docLabel === 'QUOTATION' ? '' : d.docLabel === 'PROFORMA INVOICE' ? ' · This is a proforma invoice, not a tax invoice.' : ' · This is a computer-generated invoice.'}</div>
 </div>
 ${ADDR_FIT_SCRIPT}
 </body></html>`;

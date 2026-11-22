@@ -63,7 +63,7 @@ export default async function CustomerDetail({ params, searchParams }: {
   return (
     <div className="max-w-5xl">
       {added === '1' && <CustomerFlash message="Customer added" param="added" />}
-      <p className="text-xs text-muted mb-1">Enquiries &amp; customers</p>
+      <Link href="/customers" className="inline-block text-xs text-steel hover:underline mb-1">← All customers</Link>
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
@@ -74,7 +74,7 @@ export default async function CustomerDetail({ params, searchParams }: {
           />
           {c.status === 'archived' && <StatusPill status="archived" label="Hidden from lists" />}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-wrap">
           {can(user, 'quotation.create') && <Link href={`/quotations/new?customer=${c.id}`} className="btn-ghost text-xs">+ Quotation</Link>}
           {can(user, 'order.create') && <Link href={`/orders/new?customer=${c.id}`} className="btn-ghost text-xs">+ Order</Link>}
           {can(user, 'invoice.create') && <Link href={`/invoices/new?customer=${c.id}`} className="btn-primary text-xs">+ Bill</Link>}

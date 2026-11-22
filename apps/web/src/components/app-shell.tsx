@@ -130,6 +130,7 @@ export function AppShell({
     ...(canManageUsers ? [{ key: 'users' as const, icon: 'users' }] : []),
     ...(canManageChannels ? [{ key: 'channels' as const, icon: 'channels' }] : []),
     ...(canManageOutreach ? [{ key: 'outreach' as const, icon: 'chat' }] : []),
+    ...(canManageOutreach ? [{ key: 'layout' as const, icon: 'invoices' }] : []),
     ...(canManageOutreach ? [{ key: 'ai' as const, icon: 'sparkle' }] : []),
   ];
 
@@ -163,7 +164,8 @@ export function AppShell({
     { key: 'invoices', icon: 'invoices', label: 'Bills' },
   ];
 
-  const bottomLink = 'flex items-center gap-2.5 px-3 min-h-[40px] rounded-lg text-sm text-ink hover:bg-surface-2 w-full text-left';
+  // Help / Password / Log out share one row so the page list above gets the height.
+  const bottomLink = 'flex flex-col items-center justify-center gap-1 px-1 min-h-[48px] rounded-lg text-xs text-ink hover:bg-surface-2 w-full';
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[228px_1fr]">
@@ -210,7 +212,7 @@ export function AppShell({
           </button>
         </div>
 
-        <nav className="px-2 pb-2 flex flex-col gap-4 text-sm overflow-y-auto scroll-thin" aria-label="Pages">
+        <nav className="px-2 pb-2 flex flex-col gap-4 md:gap-3 text-sm overflow-y-auto scroll-thin" aria-label="Pages">
           {nav.map((g) => (
             <div key={g.group}>
               <div className="px-3 pt-1 pb-1.5 text-xs text-muted font-medium">{g.group}</div>
@@ -223,7 +225,7 @@ export function AppShell({
                       key={href}
                       href={href}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex items-center gap-2.5 px-3 min-h-[40px] py-2 rounded-lg transition-colors ${
+                      className={`flex items-center gap-2.5 px-3 min-h-[40px] md:min-h-[36px] py-1.5 rounded-lg transition-colors ${
                         active ? 'bg-accent-soft text-accent font-medium' : 'text-ink hover:bg-surface-2'
                       }`}
                     >
@@ -252,12 +254,13 @@ export function AppShell({
             <div className="text-muted truncate">{user.email}</div>
           </div>
           <div className="px-3 pb-2"><ThemeToggle /></div>
-          <Link href={NAV.guide.href} className={bottomLink}><Icon name="help" /> {NAV.guide.label}</Link>
-          <Link href={NAV.password.href} className={bottomLink}><Icon name="lock" /> {NAV.password.label}</Link>
-          <div className="border-t border-line my-1" role="separator" />
-          <form action={logoutAction}>
-            <button type="submit" className={bottomLink}><Icon name="logout" /> Log out</button>
-          </form>
+          <div className="grid grid-cols-3 gap-1">
+            <Link href={NAV.guide.href} className={bottomLink} title={NAV.guide.label}><Icon name="help" /> Help</Link>
+            <Link href={NAV.password.href} className={bottomLink} title={NAV.password.label}><Icon name="lock" /> Password</Link>
+            <form action={logoutAction} className="contents">
+              <button type="submit" className={bottomLink}><Icon name="logout" /> Log out</button>
+            </form>
+          </div>
         </div>
       </aside>
 

@@ -51,7 +51,7 @@ export default async function OrderDetail({
           {sp.locked === 'bill' ? <>This order can’t be changed because a bill was already made from it. Change that bill instead.</> : sp.locked === 'cancelled' ? <>This order is cancelled, so it can’t be changed.</> : null}
         </div>
       )}
-      <p className="text-xs text-muted">Quotations, orders &amp; bills</p>
+      <Link href="/orders" className="text-xs text-steel hover:underline">← Orders</Link>
       <div className="flex items-start justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight font-mono">{o.number}</h1>
@@ -59,7 +59,7 @@ export default async function OrderDetail({
             ? <StatusPill status={o.status} label={ORDER_STATUS_LABELS[o.status as OrderStatus] ?? o.status} />
             : <OrderStatusSelect id={o.id} status={o.status} />}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:flex-wrap">
           {!invoiced && !cancelled && canEdit && <Link href={`/orders/${o.id}/edit`} className="btn-ghost">Edit</Link>}
           {can(user, 'order.create') && (
             <ConfirmButton

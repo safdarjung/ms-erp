@@ -1,9 +1,12 @@
 import 'server-only';
 import { z } from 'zod';
 import { formatINR } from '@ms/core';
+import { proformaNumber } from './format';
+import { readLetterhead } from './documents';
+import { printSettingsOf } from './print-settings';
 import { withTenant, customer, lead, quotation, taxInvoice, tenant, eq } from '@ms/db';
 import type {
-  DraftMessageInput, DraftMessageResult, MessageDraft, PriceHistoryInput, PriceHistoryResult, MessagePurpose,
+  DraftMessageInput, DraftMessageResult, MessageDraft, PriceHistoryInput, PriceHistoryResult, MessagePurpose, PrintLayoutResult,
 } from '@ms/ai';
 import { MESSAGE_PURPOSES } from '@ms/ai';
 import type { CurrentUser } from './auth';
@@ -56,7 +59,7 @@ const messageInput = z.object({
   phone: z.string().trim().max(20).optional(),
   text: z.string().trim().min(1, 'Write the message first').max(2000, 'That message is too long (max 2000 characters)'),
   subject: z.string().trim().max(150).optional(),
-  documentType: z.enum(['quotation', 'invoice']).optional(),
+  documentType: z.enum(['quotation', 'proforma', 'invoice']).optional(),
   documentId: uuidField.optional(),
 });
 
@@ -106,8 +109,9 @@ export async function draftMessageForAssistant(
           const [q] = await tx.select({ id: quotation.id, number: quotation.number, customerId: quotation.customerId, grandTotal: quotation.grandTotal })
             .from(quotation).where(eq(quotation.id, d.documentId)).limit(1);
           if (!q) return { ok: false, error: 'Couldn’t find that quotation — check the number and try again.' };
-          pdfLink = shareUrl(baseUrl, 'quotation', q.id, user.tenantId);
-          documentLabel = `Quotation ${q.number} · ${formatINR(q.grandTotal)}`;
+          const proforma = type === 'proforma';
+          pdfLink = shareUrl(baseUrl, 'quotation', q.id, user.tenantId) + (proforma ? '?as=proforma' : '');
+          documentLabel = `${proforma ? `Proforma invoice ${proformaNumber(q.number)}` : `Quotation ${q.number}`} · ${formatINR(q.grandTotal)}`;
           docCustomerId = q.customerId;
         }
       }
@@ -163,5 +167,24 @@ export async function draftMessageForAssistant(
     });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not prepare the message.' };
+  }
+}
+
+/** get_print_layout: the shared letterhead / bank / standard terms / layout choices (they print on every document). */
+export async function getPrintLayoutForAssistant(user: CurrentUser): Promise<PrintLayoutResult> {
+  try {
+    const all = await withTenant(user.tenantId, user.userId, async (tx) => printSettingsOf(await readLetterhead(tx)));
+    // A hidden bank box means the account number prints nowhere — then only settings managers may read it.
+    const { bankName, bankAcNo, bankIfsc, ...rest } = all;
+    const layout = all.showBank || user.permissions.has('settings.manage') ? all : rest;
+    return {
+      ok: true,
+      layout: {
+        ...layout,
+        note: 'defaultTerms is one term per line. To change anything call update_print_layout with only the fields that change.',
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Couldn’t read the print layout just now — please try again.' };
   }
 }

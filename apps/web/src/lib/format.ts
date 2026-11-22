@@ -67,3 +67,12 @@ export function dueLabel(d: Date | string | null | undefined): { text: string; t
   if (days === 0) return { text: 'Due today', tone: 'warn' };
   return { text: `Due ${formatDateShort(d)}`, tone: 'muted' };
 }
+
+/**
+ * A proforma invoice is a quotation printed under a different title (it asks for
+ * payment before the GST bill exists, and never touches the accounts). Its number
+ * is the quotation's with the PI prefix: QT/26-27/0007 → PI/26-27/0007.
+ */
+export function proformaNumber(quotationNumber: string): string {
+  return quotationNumber.replace(/^QT\//, 'PI/');
+}

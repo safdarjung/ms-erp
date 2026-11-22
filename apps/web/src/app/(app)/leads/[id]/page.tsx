@@ -64,7 +64,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
 
   return (
     <div className="max-w-5xl">
-      <p className="text-xs text-muted mb-1">Enquiries &amp; customers</p>
+      <Link href="/leads" className="inline-block text-xs text-steel hover:underline mb-1">← All enquiries</Link>
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight">{l.customerName}</h1>

@@ -1,6 +1,7 @@
 import 'server-only';
+import type { SQL, Column } from 'drizzle-orm';
 import {
-  withTenant, customer, lead, quotation, salesOrder, taxInvoice, payment,
+  withTenant, customer, lead, quotation, quotationItem, salesOrder, orderItem, taxInvoice, taxInvoiceItem, payment,
   sql, desc, eq, ne, or, ilike, and, type Tx,
 } from '@ms/db';
 import {
@@ -119,12 +120,20 @@ async function searchLeads(tx: Tx, p: Pattern): Promise<SearchRow[]> {
   }));
 }
 
+type ItemTable = typeof quotationItem | typeof orderItem | typeof taxInvoiceItem;
+
+/** True when a document has a line whose item or part name contains the search text ("blanking die"). */
+function hasItem(item: ItemTable, docIdCol: Column, docId: Column, p: Pattern): SQL {
+  return sql`exists (select 1 from ${item} where ${docIdCol} = ${docId}
+    and (${item.description} ilike ${p.contains} or ${item.groupLabel} ilike ${p.contains}))`;
+}
+
 async function searchQuotations(tx: Tx, p: Pattern): Promise<SearchRow[]> {
   const rows = await tx.select({
     id: quotation.id, number: quotation.number, docDate: quotation.docDate, status: quotation.status,
     grandTotal: quotation.grandTotal, customerName: customer.name,
   }).from(quotation).leftJoin(customer, eq(quotation.customerId, customer.id))
-    .where(or(ilike(quotation.number, p.contains), ilike(customer.name, p.contains)))
+    .where(or(ilike(quotation.number, p.contains), ilike(customer.name, p.contains), hasItem(quotationItem, quotationItem.quotationId, quotation.id, p)))
     .orderBy(desc(quotation.createdAt)).limit(SEARCH_GROUP_LIMIT);
   return rows.map((r) => ({
     id: r.id, title: r.number, subtitle: r.customerName, href: `/quotations/${r.id}`,
@@ -138,7 +147,7 @@ async function searchOrders(tx: Tx, p: Pattern): Promise<SearchRow[]> {
     id: salesOrder.id, number: salesOrder.number, docDate: salesOrder.docDate, status: salesOrder.status,
     poRef: salesOrder.poRef, totalValue: salesOrder.totalValue, customerName: customer.name,
   }).from(salesOrder).leftJoin(customer, eq(salesOrder.customerId, customer.id))
-    .where(or(ilike(salesOrder.number, p.contains), ilike(salesOrder.poRef, p.contains), ilike(customer.name, p.contains)))
+    .where(or(ilike(salesOrder.number, p.contains), ilike(salesOrder.poRef, p.contains), ilike(customer.name, p.contains), hasItem(orderItem, orderItem.orderId, salesOrder.id, p)))
     .orderBy(desc(salesOrder.createdAt)).limit(SEARCH_GROUP_LIMIT);
   return rows.map((r) => ({
     id: r.id, title: r.number, subtitle: joinParts(r.customerName, r.poRef ? `PO ${r.poRef}` : null), href: `/orders/${r.id}`,
@@ -156,7 +165,7 @@ async function searchInvoices(tx: Tx, p: Pattern): Promise<SearchRow[]> {
     id: taxInvoice.id, number: taxInvoice.number, docDate: taxInvoice.docDate, dueDate: taxInvoice.dueDate,
     status: taxInvoice.status, grandTotal: taxInvoice.grandTotal, customerName: customer.name, received: RECEIVED,
   }).from(taxInvoice).leftJoin(customer, eq(taxInvoice.customerId, customer.id))
-    .where(or(ilike(taxInvoice.number, p.contains), ilike(taxInvoice.poRef, p.contains), ilike(customer.name, p.contains)))
+    .where(or(ilike(taxInvoice.number, p.contains), ilike(taxInvoice.poRef, p.contains), ilike(customer.name, p.contains), hasItem(taxInvoiceItem, taxInvoiceItem.invoiceId, taxInvoice.id, p)))
     .orderBy(desc(taxInvoice.createdAt)).limit(SEARCH_GROUP_LIMIT);
   return rows.map((r) => {
     const ps = paymentStatus({ status: r.status, grandTotal: Number(r.grandTotal), received: Number(r.received), dueDate: r.dueDate });

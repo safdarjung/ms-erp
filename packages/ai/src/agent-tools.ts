@@ -57,6 +57,24 @@ const LEAD_FIELDS: Record<string, JsonSchemaProp> = {
   nextFollowupAt: { type: 'string', description: 'Next follow-up date, YYYY-MM-DD' },
 };
 
+// The shared print layout (letterhead, bank box, standard terms, what prints).
+const LAYOUT_FIELDS: Record<string, JsonSchemaProp> = {
+  name: { type: 'string', description: 'Company name printed in the letterhead band' },
+  factory: { type: 'string', description: 'First address line under the name (e.g. "FACTORY: …")' },
+  office: { type: 'string', description: 'Second address line (e.g. "OFFICE ADDRESS: …")' },
+  gstin: { type: 'string', description: "The shop's own 15-character GSTIN as printed on the letterhead (does not change how GST is worked out)" },
+  bankName: { type: 'string' },
+  bankAcNo: { type: 'string', description: 'Bank account number — copy digit-for-digit' },
+  bankIfsc: { type: 'string' },
+  defaultTerms: { type: 'string', description: 'STANDARD terms new documents start with — always the FULL new list, one term per line, no numbering' },
+  accent: { type: 'string', description: 'Colour of the company name as #rrggbb (teal #1c8ea8 is standard; navy #1f3a5f, brown #8f4f0f, green #2c7a56, maroon #8c2f39, black #222222)' },
+  showHsnOnQuotations: { type: 'boolean', description: 'HSN/SAC column on quotations and proforma invoices (GST bills always print it)' },
+  showUom: { type: 'boolean', description: 'Separate unit column (NOS, SET…); when false the unit prints beside the quantity' },
+  showBank: { type: 'boolean', description: 'The "Our Bank Details" box on quotations, proformas and bills (a customer statement always prints it)' },
+  footerNote: { type: 'string', description: 'Small line at the very bottom (standard: "Subject to Faridabad jurisdiction")' },
+  signatory: { type: 'string', description: 'Words under the signature line (standard: "Authorised Signatory")' },
+};
+
 const ITEM_FIELDS: Record<string, JsonSchemaProp> = {
   description: { type: 'string', description: 'Line description as it should appear on the document' },
   hsn: { type: 'string', description: 'HSN/SAC code — default 84807100 (rubber/plastic moulding dies) unless the item is clearly something else' },
@@ -171,7 +189,7 @@ const EDIT_OP: JsonSchemaProp = {
     },
     percent: { type: 'number', description: 'adjust_rates: change rates by this percent (+5 = 5% up, -10 = 10% discount)' },
     amount: { type: 'number', description: 'adjust_rates: add this ₹ amount to each rate (negative to reduce)' },
-    roundTo: { type: 'number', description: 'adjust_rates: round the new rates to a multiple of this (e.g. 100 or 500)' },
+    roundTo: { type: 'number', description: 'adjust_rates: round the new rates to a multiple of this (e.g. 100 or 500) — ONLY when the user asked for rounding; otherwise omit so the exact percentage applies' },
     from: { type: 'string', description: 'rename_group / rename_column: current name' },
     to: { type: 'string', description: 'rename_group / rename_column: new name' },
     name: { type: 'string', description: 'set_column / remove_column: the column name' },
@@ -273,6 +291,12 @@ export const ACTION_TOOLS: ActionToolDef[] = [
       validityDays: { type: 'integer', description: 'Offer validity in days (default 15)' },
       terms: { type: 'string', description: 'Terms & conditions, one per line' },
       notes: { type: 'string' },
+      proforma: {
+        type: 'boolean',
+        description:
+          'True when the user asked for a PROFORMA INVOICE. The app saves a normal quotation and prints it titled "PROFORMA INVOICE" (PI/… number); ' +
+          'it becomes the GST bill later with convert_quotation_to_invoice. Omit for an ordinary quotation.',
+      },
       items: itemsProp(true),
     },
     required: ['customerId', 'items'],
@@ -309,6 +333,12 @@ export const ACTION_TOOLS: ActionToolDef[] = [
       validityDays: { type: 'integer', description: 'Omit to keep the source validity' },
       terms: { type: 'string', description: 'Replacement terms, one per line (omit to copy)' },
       notes: { type: 'string', description: 'Replacement notes (omit to copy)' },
+      proforma: {
+        type: 'boolean',
+        description:
+          'True when the user asked for a PROFORMA INVOICE. The app saves a normal quotation and prints it titled "PROFORMA INVOICE" (PI/… number); ' +
+          'it becomes the GST bill later with convert_quotation_to_invoice. Omit for an ordinary quotation.',
+      },
       edits: editsProp,
     },
     required: ['quotationId'],
@@ -333,7 +363,8 @@ export const ACTION_TOOLS: ActionToolDef[] = [
   {
     name: 'create_invoice',
     description:
-      'Create a GST tax invoice directly (without a quotation). The app computes all tax figures deterministically.',
+      'Create a GST tax invoice (bill) directly, without a quotation. The app computes all tax figures deterministically. ' +
+      'This issues a real numbered GST bill — NEVER use it for a proforma invoice (that is create_quotation with proforma: true).',
     permission: 'invoice.create',
     properties: {
       customerId: uuid('customer'),
@@ -464,6 +495,17 @@ export const ACTION_TOOLS: ActionToolDef[] = [
     },
     required: ['id', 'status'],
   },
+  {
+    name: 'update_print_layout',
+    description:
+      'Change how EVERY printed document looks — letterhead (company name, address lines, GSTIN, name colour), bank details, the standard terms new documents ' +
+      'start with, and what prints (HSN column on quotations, unit column, bank box, signature words, bottom line). One shared setting for all quotations, ' +
+      'proforma invoices, bills, statements and receipts, old and new. Read the current values with get_print_layout first and pass ONLY the fields that change. ' +
+      'Not for one document — the terms or lines of a single quotation / bill are update_quotation / update_invoice.',
+    permission: 'settings.manage',
+    properties: LAYOUT_FIELDS,
+    required: [],
+  },
 ];
 
 export const ACTION_TOOL_NAMES = new Set(ACTION_TOOLS.map((t) => t.name));
@@ -534,14 +576,29 @@ export const DRAFT_MESSAGE_TOOL: ActionToolDef = {
       description: 'The full message body as it should be sent. Put {{pdf_link}} where the PDF link should appear when a document is referenced. No placeholders other than {{pdf_link}}.',
     },
     subject: { type: 'string', description: 'Email subject line (optional; used only for the email button)' },
-    documentType: { type: 'string', enum: ['quotation', 'invoice'], description: 'Document whose PDF link goes in the message (with documentId)' },
+    documentType: { type: 'string', enum: ['quotation', 'proforma', 'invoice'], description: "Document whose PDF link goes in the message (with documentId). 'proforma' = a quotation sent as a proforma invoice (documentId is the QUOTATION's uuid)" },
     documentId: uuidOptional('that quotation / invoice'),
   },
   required: ['purpose', 'text'],
 };
 
+// ── Print layout, read (instant, not staged) ────────────────────────────────
+
+export const GET_PRINT_LAYOUT_TOOL: ActionToolDef = {
+  name: 'get_print_layout',
+  description:
+    'Read the current print layout: letterhead (company name, address lines, GSTIN, name colour), bank details, the standard terms, and what prints ' +
+    '(HSN column on quotations, unit column, bank box, signature words, bottom line). Instant, no confirmation. Use it before update_print_layout ' +
+    'and to answer "what are our standard terms / which bank account is on the bill?".',
+  permission: '',
+  properties: {
+    part: { type: 'string', enum: ['all', 'letterhead', 'bank', 'terms', 'layout'], description: 'Which part you need (default all)' },
+  },
+  required: [],
+};
+
 /** Tools that run instantly (read-only or client-side) — never staged. */
-export const INSTANT_TOOLS: ActionToolDef[] = [PRICE_HISTORY_TOOL, DRAFT_MESSAGE_TOOL];
+export const INSTANT_TOOLS: ActionToolDef[] = [PRICE_HISTORY_TOOL, DRAFT_MESSAGE_TOOL, GET_PRINT_LAYOUT_TOOL];
 
 // ── Navigation (instant, not staged) ────────────────────────────────────────
 
@@ -560,6 +617,7 @@ export const PAGE_TARGETS = {
   invoice: { path: '/invoices/:id', label: 'Invoice', needsId: true },
   print_quotation: { path: '/print/quotation/:id', label: 'Quotation PDF', needsId: true, newTab: true },
   print_invoice: { path: '/print/invoice/:id', label: 'Invoice PDF', needsId: true, newTab: true },
+  print_proforma: { path: '/print/quotation/:id?as=proforma', label: 'Proforma invoice PDF (id = quotation)', needsId: true, newTab: true },
   customer: { path: '/customers/:id', label: 'Customer', needsId: true },
   new_customer: { path: '/customers?new=1', label: 'New customer form' },
   lead: { path: '/leads/:id', label: 'Enquiry', needsId: true },
@@ -568,6 +626,7 @@ export const PAGE_TARGETS = {
   analytics: { path: '/analytics', label: 'Reports' },
   statement: { path: '/print/statement/:id', label: 'Statement of account PDF (id = customer)', needsId: true, newTab: true },
   ai_activity: { path: '/settings/ai', label: 'AI activity & usage' },
+  print_layout: { path: '/settings/layout', label: 'Print layout settings (letterhead, bank, standard terms)' },
   users: { path: '/settings/users', label: 'Users & roles' },
   change_password: { path: '/settings/password', label: 'Change password' },
   guide: { path: '/guide', label: 'Help & guide' },
@@ -583,7 +642,7 @@ export const OPEN_PAGE_TOOL: ActionToolDef = {
   permission: '',
   properties: {
     page: { type: 'string', enum: Object.keys(PAGE_TARGETS) },
-    id: { type: 'string', description: 'Record UUID — required for quotation / invoice / order / customer / enquiry / print / statement pages (statement takes the CUSTOMER uuid)' },
+    id: { type: 'string', description: 'Record UUID — required for quotation / invoice / order / customer / enquiry / print / statement pages (statement takes the CUSTOMER uuid, print_proforma the QUOTATION uuid)' },
   },
   required: ['page'],
 };

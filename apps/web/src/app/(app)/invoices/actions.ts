@@ -2,7 +2,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { invoiceInput, paymentInput, firstZodMessage, formatINR } from '@ms/core';
-import { withTenant, taxInvoice, payment, eq, sum } from '@ms/db';
+import { withTenant, taxInvoice, payment, and, eq, ne, sum } from '@ms/db';
 import { requirePermission } from '@/lib/rbac';
 import { insertInvoiceTx, updateInvoiceTx, recordPaymentTx, deletePaymentTx } from '@/lib/documents';
 import { toActionError, type ActionResult } from '@/lib/forms';
@@ -134,13 +134,16 @@ export async function cancelInvoiceAction(_prev: ActionResult, formData: FormDat
     const u = await requirePermission('invoice.edit');
     const id = String(formData.get('id') ?? '');
     if (!id) return { error: NOT_FOUND };
+    // `reopen=1` puts a cancelled bill back to issued so it can be edited again.
+    const status = formData.get('reopen') === '1' ? 'issued' : 'cancelled';
     await withTenant(u.tenantId, u.userId, (tx) =>
-      tx.update(taxInvoice).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(taxInvoice.id, id)),
+      tx.update(taxInvoice).set({ status, updatedAt: new Date() })
+        .where(and(eq(taxInvoice.id, id), status === 'issued' ? eq(taxInvoice.status, 'cancelled') : ne(taxInvoice.status, 'cancelled'))),
     );
     revalidatePath('/invoices');
     revalidatePath(`/invoices/${id}`);
     revalidatePath('/dashboard');
-    return { ok: true, message: 'Bill cancelled' };
+    return { ok: true, message: status === 'issued' ? 'Bill reopened' : 'Bill cancelled' };
   } catch (e) {
     return { error: toActionError(e) };
   }

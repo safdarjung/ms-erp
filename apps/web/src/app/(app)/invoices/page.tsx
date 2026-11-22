@@ -10,6 +10,7 @@ import { ExportLink } from '@/components/export-link';
 import { StatusPill } from '@/components/status-pill';
 import { MobileList, DesktopTable, ListCard, EmptyState } from '@/components/list-cards';
 import { AskAiLink } from '@/components/app-shell';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Bills (GST invoices)' };
 
@@ -51,7 +52,7 @@ export default async function InvoicesPage({
   });
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       <p className="text-xs text-muted">{NAV_GROUPS.sales}</p>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
         <div>
@@ -112,7 +113,7 @@ export default async function InvoicesPage({
           </thead>
           <tbody>
             {derived.map((r) => (
-              <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
+              <ClickableRow key={r.id} href={`/invoices/${r.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
                 <td className="font-mono text-xs whitespace-nowrap">
                   <Link href={`/invoices/${r.id}`} className="text-steel hover:underline">{r.number}</Link>
                 </td>
@@ -132,7 +133,7 @@ export default async function InvoicesPage({
                     <a href={pdfHref(r.id)} target="_blank" rel="noreferrer" className="text-steel text-xs hover:underline">Download PDF ↗</a>
                   </div>
                 </td>
-              </tr>
+              </ClickableRow>
             ))}
             {derived.length === 0 && empty(7)}
           </tbody>

@@ -8,6 +8,7 @@ import { FilterBar } from '@/components/filter-bar';
 import { Pagination, SortLink } from '@/components/pagination';
 import { StatusPill } from '@/components/status-pill';
 import { MobileList, DesktopTable, ListCard, EmptyState } from '@/components/list-cards';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Orders' };
 
@@ -93,7 +94,7 @@ export default async function OrdersPage({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
+              <ClickableRow key={r.id} href={`/orders/${r.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5">
                 <td className="font-mono text-xs whitespace-nowrap">
                   <Link href={`/orders/${r.id}`} className="text-steel hover:underline">{r.number}</Link>
                 </td>
@@ -108,7 +109,7 @@ export default async function OrdersPage({
                     {r.convertedInvoiceId && billMade}
                   </span>
                 </td>
-              </tr>
+              </ClickableRow>
             ))}
             {rows.length === 0 && empty(7)}
           </tbody>

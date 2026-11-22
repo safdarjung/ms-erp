@@ -2,10 +2,11 @@ import 'server-only';
 import {
   computeGst, formatINR, isInterstate, parseLetterhead,
   type InvoiceInput, type QuotationInput, type OrderInput, type PaymentInput, type LeadStage, type ColumnDef,
+  type Letterhead,
 } from '@ms/core';
 import {
   customer, lead, quotation, quotationItem, salesOrder, orderItem, taxInvoice, taxInvoiceItem, payment,
-  tenant, issueDocNumber, eq, sum, type Tx,
+  tenant, issueDocNumber, eq, sum, sql, type Tx,
 } from '@ms/db';
 
 // Document creation cores, shared by the form server actions and the AI agent
@@ -16,6 +17,19 @@ type U = { tenantId: string; userId: string };
 export async function getSupplierStateCode(tx: Tx): Promise<string> {
   const [t] = await tx.select({ settings: tenant.settings }).from(tenant).limit(1);
   return parseLetterhead(t?.settings)?.stateCode ?? '06';
+}
+
+/** The stored letterhead (company block, bank, standard terms, print layout). */
+export async function readLetterhead(tx: Tx): Promise<Letterhead | null> {
+  const [t] = await tx.select({ settings: tenant.settings }).from(tenant).limit(1);
+  return parseLetterhead(t?.settings);
+}
+
+/** Save the letterhead; every other key in the tenant's settings is kept. */
+export async function writeLetterhead(tx: Tx, tenantId: string, letterhead: Letterhead): Promise<void> {
+  await tx.update(tenant)
+    .set({ settings: sql`jsonb_set(${tenant.settings}, '{letterhead}', ${JSON.stringify(letterhead)}::jsonb)` })
+    .where(eq(tenant.id, tenantId));
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

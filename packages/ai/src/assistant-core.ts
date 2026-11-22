@@ -1,9 +1,10 @@
 import { guardAnalyticsSql } from './sql-guard';
 import {
-  ACTION_TOOLS, ACTION_TOOL_NAMES, DRAFT_MESSAGE_TOOL, GET_DOCUMENT_TOOL, OPEN_PAGE_TOOL, PRICE_HISTORY_TOOL,
+  ACTION_TOOLS, ACTION_TOOL_NAMES, DRAFT_MESSAGE_TOOL, GET_DOCUMENT_TOOL, GET_PRINT_LAYOUT_TOOL, OPEN_PAGE_TOOL, PRICE_HISTORY_TOOL,
   resolvePage, type MessagePurpose,
 } from './agent-tools';
 import type { TokenUsage } from './models';
+import { missingAmounts } from './amount-check';
 
 // ── Provider-neutral protocol between the assistant loops and the UI ────────
 
@@ -113,6 +114,11 @@ export type DraftMessageResult =
   | { ok: true; message: MessageDraft }
   | { ok: false; error: string };
 
+/** get_print_layout — the shared letterhead / bank / standard terms / layout choices. */
+export type PrintLayoutResult =
+  | { ok: true; layout: Record<string, unknown> }
+  | { ok: false; error: string };
+
 export type AssistantEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool'; label: string }
@@ -158,6 +164,8 @@ export type AssistantContext = {
    * resolve without a lookup. Omitted when the page carries no useful context.
    */
   pageContext?: string;
+  /** The user's latest message — checked against a drafted document for amounts no line carries. */
+  userText?: string;
   /** Permission keys this user holds — the loop refuses tools outside them. */
   permissions: ReadonlySet<string>;
   /** Execute already-guarded SQL inside a READ ONLY tenant transaction. */
@@ -170,6 +178,8 @@ export type AssistantContext = {
   priceHistory: (input: PriceHistoryInput) => Promise<PriceHistoryResult>;
   /** Resolve a recipient + build WhatsApp / mail links for a drafted message. */
   draftMessage: (input: DraftMessageInput) => Promise<DraftMessageResult>;
+  /** Read the shared print layout (letterhead, bank, standard terms, what prints). */
+  getPrintLayout: () => Promise<PrintLayoutResult>;
   signal?: AbortSignal;
 };
 
@@ -238,7 +248,7 @@ export async function runQueryTool(
 }
 
 // Per-turn mutable state shared by the provider loops.
-export type TurnState = { chartShown: boolean; actionPending: boolean };
+export type TurnState = { chartShown: boolean; actionPending: boolean; /** The model was already asked once to re-check amounts this turn. */ amountsNudged?: boolean };
 
 const ACTION_PERMISSION = new Map(ACTION_TOOLS.map((t) => [t.name, t.permission]));
 
@@ -256,6 +266,7 @@ const PERMISSION_VERB: Record<string, string> = {
   'invoice.edit': 'change bills or record payments',
   'order.create': 'make orders',
   'order.edit': 'change orders',
+  'settings.manage': 'change the print layout or other settings',
 };
 const permissionSentence = (permission: string) =>
   `Your login can’t ${PERMISSION_VERB[permission] ?? 'do that'} — ask the owner for access.`;
@@ -331,6 +342,18 @@ export async function runDraftMessageTool(input: DraftMessageInput, ctx: Assista
   }
 }
 
+/** Handle get_print_layout: read-only, instant. */
+export async function runGetPrintLayoutTool(ctx: AssistantContext): Promise<ToolOutcome> {
+  const events: AssistantEvent[] = [{ type: 'tool', label: 'Reading the print layout' }];
+  try {
+    const res = await ctx.getPrintLayout();
+    if (!res.ok) return errorOutcome(res.error, events);
+    return { events, isError: false, payload: res.layout };
+  } catch (e) {
+    return errorOutcome(`Could not read the print layout: ${errMsg(e, 'unknown error')}`, events);
+  }
+}
+
 /** Handle open_page: resolve, surface a nav event, tell the model it happened. */
 export function runOpenPageTool(input: { page?: string; id?: string }): ToolOutcome {
   const nav = resolvePage(input);
@@ -367,8 +390,23 @@ export async function runActionTool(
     return errorOutcome('A card is already waiting for the user to tap Yes. Do not propose another one — end your reply.');
   }
 
+  // Dropped-line guard — only where the model wrote the whole line list (`items`).
+  const missing = Array.isArray(input.items) && ctx.userText ? missingAmounts(ctx.userText, input) : [];
+  const missingText = missing.map((n) => `₹${n.toLocaleString('en-IN')}`).join(', ');
+  if (missing.length && !state.amountsNudged) {
+    state.amountsNudged = true;
+    return errorOutcome(
+      `Not shown to the user yet. Their message mentions ${missingText}, but no line in your draft has that rate or amount — a line was probably left out. ` +
+      'Re-read their message, include EVERY item they listed, and call the tool again. ' +
+      'If that figure is genuinely not a line (an advance, a budget, a total), call the tool again as it is.',
+    );
+  }
+
   const staged = await ctx.stageAction(name, input);
   if (!staged.ok) return errorOutcome(staged.error);
+  if (missing.length) {
+    staged.action.warning = [staged.action.warning, `Check: ${missingText} from your message is not in any line.`].filter(Boolean).join(' ');
+  }
 
   state.actionPending = true;
   return {
@@ -436,6 +474,8 @@ export async function dispatchTool(
       return runPriceHistoryTool(args as PriceHistoryInput, ctx);
     case DRAFT_MESSAGE_TOOL.name:
       return runDraftMessageTool(args as DraftMessageInput, ctx);
+    case GET_PRINT_LAYOUT_TOOL.name:
+      return runGetPrintLayoutTool(ctx);
     default:
       if (name && ACTION_TOOL_NAMES.has(name)) return runActionTool(name, args, ctx, state);
       // A hallucinated tool name — tell the model what exists so it can correct itself.

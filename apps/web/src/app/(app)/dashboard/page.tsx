@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { aiEnabled } from '@ms/ai';
 import {
   formatINR, formatINRShort, LEAD_STAGES, LEAD_STAGE_LABELS,
-  QUOTATION_STATUS_LABELS, INVOICE_STATUS_LABELS, type QuotationStatus, type InvoiceStatus,
+  QUOTATION_STATUS_LABELS, PAYMENT_STATE_LABELS, type QuotationStatus, type PaymentState,
 } from '@ms/core';
 import { requireUser, can } from '@/lib/rbac';
 import { dashboardData, getOutreachSettings } from '@/lib/queries';
@@ -17,6 +17,7 @@ import { MobileList, DesktopTable, ListCard } from '@/components/list-cards';
 import { DismissableTip } from '@/components/app-shell';
 import { AskCard } from './ask-card';
 import { BriefingCard } from './briefing-card';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Home' };
 
@@ -50,7 +51,7 @@ function RecentDocs({
   title, href, rows, empty, statusLabel,
 }: {
   title: string; href: string; rows: DocRow[]; empty: ReactNode;
-  /** Label for a status pill, or null to show none (e.g. an ordinary issued bill). */
+  /** Label for a status pill, or null to show none. */
   statusLabel: (status: string) => string | null;
 }) {
   const headingId = `recent-${href.replace(/\W/g, '')}`;
@@ -90,7 +91,7 @@ function RecentDocs({
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2">
+                  <ClickableRow key={r.id} href={`${href}/${r.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2">
                     <td className="font-mono text-xs whitespace-nowrap">
                       <Link href={`${href}/${r.id}`} className="text-steel hover:underline">{r.number}</Link>
                     </td>
@@ -98,7 +99,7 @@ function RecentDocs({
                     <td className="text-muted text-xs whitespace-nowrap">{formatDate(r.docDate)}</td>
                     <td>{pill(r.status)}</td>
                     <td className="text-right tabular-nums font-mono whitespace-nowrap">{formatINR(r.grandTotal)}</td>
-                  </tr>
+                  </ClickableRow>
                 ))}
               </tbody>
             </table>
@@ -194,8 +195,8 @@ export default async function DashboardPage() {
                     pdfLink: `${base}${sharePath('quotation', q.id, user.tenantId)}`, companyNumber: outreach.whatsappNumber,
                   });
                   return (
-                    <li key={q.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                      <div className="min-w-0 flex-1">
+                    <li key={q.id} className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
+                      <div className="min-w-0 flex-[1_1_8rem]">
                         <Link href={`/quotations/${q.id}`} className="font-mono text-xs text-steel hover:underline">{q.number}</Link>
                         <span className="text-ink"> · {q.customerName ?? '—'}</span>
                         <div className="text-xs text-muted">Sent {q.days === 0 ? 'today' : `${q.days} day${q.days === 1 ? '' : 's'} ago`} · no answer yet</div>
@@ -216,8 +217,8 @@ export default async function DashboardPage() {
               </div>
               <ul className="divide-y divide-line">
                 {d.ordersDue.map((o) => (
-                  <li key={o.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                    <div className="min-w-0 flex-1">
+                  <li key={o.id} className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
+                    <div className="min-w-0 flex-[1_1_8rem]">
                       <Link href={`/orders/${o.id}`} className="font-mono text-xs text-steel hover:underline">{o.number}</Link>
                       <span className="text-ink"> · {o.customerName ?? '—'}</span>
                       <div className={`text-xs ${o.late ? 'text-crit' : 'text-muted'}`}>{o.late ? 'Late — was due' : 'Due'} {formatDate(o.deliveryDate)}</div>
@@ -244,8 +245,8 @@ export default async function DashboardPage() {
                   const wa = buildPaymentReminderLink({ phone: r.phone, customerName: r.customerName, invoiceNumber: r.number, outstanding: r.outstanding, companyNumber: outreach.whatsappNumber });
                   const due = dueLabel(r.dueDate);
                   return (
-                    <li key={r.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                      <div className="min-w-0 flex-1">
+                    <li key={r.id} className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
+                      <div className="min-w-0 flex-[1_1_8rem]">
                         <Link href={`/invoices/${r.id}`} className="font-mono text-xs text-steel hover:underline">{r.number}</Link>
                         <span className="text-ink"> · {r.customerName ?? '—'}</span>
                         {due && <div className="text-xs text-crit">{due.text}</div>}
@@ -269,8 +270,8 @@ export default async function DashboardPage() {
                   const wa = buildWhatsappLink({ phone: l.phone, name: l.contact || l.customerName, product: l.requirement, settings: outreach });
                   const fu = followupLabel(l.nextFollowupAt);
                   return (
-                    <li key={l.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                      <div className="min-w-0 flex-1">
+                    <li key={l.id} className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
+                      <div className="min-w-0 flex-[1_1_8rem]">
                         <Link href={`/leads/${l.id}`} className="font-medium text-ink hover:text-accent hover:underline">{l.customerName}</Link>
                         {l.requirement && <div className="text-xs text-muted truncate">{l.requirement}</div>}
                       </div>
@@ -287,7 +288,7 @@ export default async function DashboardPage() {
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-px bg-line border border-line rounded-lg overflow-hidden mb-6">
         {tiles.map((t) => (
-          <Link key={t.v} href={t.href} className="bg-surface p-4 sm:p-5 hover:bg-surface-2/60 transition-colors">
+          <Link key={t.v} href={t.href} className="bg-surface p-4 sm:p-5 hover:bg-surface-2/60 transition-colors first:col-span-2 md:first:col-span-1">
             <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums">{t.k}</div>
             <div className="text-sm text-muted mt-1">{t.v}</div>
             {t.extra && <div className="mt-1">{t.extra}</div>}
@@ -304,7 +305,7 @@ export default async function DashboardPage() {
           />
           <RecentDocs
             title="Recent bills" href="/invoices" rows={d.recentInvoices}
-            statusLabel={(s) => (s === 'issued' ? null : INVOICE_STATUS_LABELS[s as InvoiceStatus] ?? s)}
+            statusLabel={(s) => PAYMENT_STATE_LABELS[s as PaymentState] ?? s}
             empty={<>No bills yet. <Link href="/invoices/new" className="text-steel hover:underline">+ New bill</Link>, or ask AI: &ldquo;Bharat Pumps ka bill banao&rdquo;.</>}
           />
         </div>

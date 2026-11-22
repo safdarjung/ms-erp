@@ -5,7 +5,7 @@
 
 import {
   ADDR_FIT_SCRIPT, FOOTER_CSS, INFO_CSS, LETTERHEAD_CSS, SHEET_CSS,
-  esc, inr, multiline, renderLetterhead, renderSignCell, type LetterheadCompany,
+  esc, footerNote, inr, multiline, renderLetterhead, renderSignCell, type LetterheadCompany,
 } from './document-template';
 
 export type ReceiptData = {
@@ -129,10 +129,10 @@ ${renderLetterhead(d.company, 'PAYMENT RECEIPT')}
         Please keep this receipt for your records.${d.subjectToRealisation ? ' Cheque payments are subject to realisation.' : ''}
         ${settled ? ' This bill is now fully paid.' : ' The balance shown is what is still due on this bill after this payment.'}
       </td>
-${renderSignCell(d.company.name)}
+${renderSignCell(d.company.name, d.company.signatory)}
     </tr>
   </table>
-  <div class="fine">Subject to Faridabad jurisdiction · E. &amp; O.E. · This is a computer-generated receipt.</div>
+  <div class="fine">${footerNote(d.company)} · E. &amp; O.E. · This is a computer-generated receipt.</div>
 </div>
 ${ADDR_FIT_SCRIPT}
 </body></html>`;

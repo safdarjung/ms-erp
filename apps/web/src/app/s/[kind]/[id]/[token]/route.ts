@@ -41,7 +41,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ kind: strin
     }
     const data = await loadQuotationTx(tx, share.id);
     if (!data) return null;
-    return renderDocumentHTML(quotationDocumentData(data));
+    // Same quotation, proforma title — nothing more is exposed than the quotation link shows.
+    return renderDocumentHTML(quotationDocumentData(data, req.nextUrl.searchParams.get('as') === 'proforma' ? 'proforma' : undefined));
   });
   if (!html) return new Response(GONE, { status: 404, headers });
 

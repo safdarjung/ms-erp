@@ -14,6 +14,7 @@ import { MobileList, DesktopTable, ListCard, EmptyState } from '@/components/lis
 import { LeadForm } from './lead-form';
 import { StageSelect } from './stage-select';
 import { convertLeadToCustomerAction } from './actions';
+import { ClickableRow } from '@/components/clickable-row';
 
 export const metadata = { title: 'Enquiries' };
 
@@ -161,7 +162,6 @@ export default async function LeadsPage({
               <th className="text-right"><SortLink basePath="/leads" params={params} col="value" label="Approx. value" align="right" /></th>
               <th>Stage</th>
               <th><SortLink basePath="/leads" params={params} col="followup" label="Follow-up" /></th>
-              <th>Source</th>
               <th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -170,12 +170,14 @@ export default async function LeadsPage({
               const wa = buildWhatsappLink({ phone: l.phone, name: l.contact || l.customerName, product: l.requirement, settings: outreach });
               const fu = followup(l);
               return (
-                <tr key={l.id} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5 align-middle">
-                  <td className="font-medium text-ink">
+                <ClickableRow key={l.id} href={`/leads/${l.id}`} className="border-b border-line last:border-0 hover:bg-surface-2/50 [&>td]:px-4 [&>td]:py-2.5 align-middle">
+                  <td className="font-medium text-ink min-w-[10rem]">
                     <Link href={`/leads/${l.id}`} className="hover:text-accent hover:underline">{l.customerName}</Link>
-                    {l.contact && <span className="text-muted font-normal"> · {l.contact}</span>}
+                    {(l.contact || l.source) && (
+                      <div className="text-xs text-muted font-normal">{[l.contact, l.source].filter(Boolean).join(' · ')}</div>
+                    )}
                   </td>
-                  <td className="text-muted max-w-[18rem] truncate">{l.requirement ?? '—'}</td>
+                  <td className="text-muted max-w-[14rem] truncate" title={l.requirement ?? undefined}>{l.requirement ?? '—'}</td>
                   <td className="text-right tabular-nums font-mono whitespace-nowrap">{l.valueEstimate ? formatINRShort(l.valueEstimate) : '—'}</td>
                   <td>
                     {canEdit
@@ -185,17 +187,16 @@ export default async function LeadsPage({
                   <td className="whitespace-nowrap">
                     {fu ? <span className={TONE_CLS[fu.tone]}>{fu.text}</span> : <span className="text-faint">—</span>}
                   </td>
-                  <td className="text-muted">{l.source ?? '—'}</td>
                   <td className="text-right whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-3">
+                    <div className="flex flex-col items-end gap-1.5">
                       {wa && <WhatsappButton href={wa} />}
                       {convertControl(l, true)}
                     </div>
                   </td>
-                </tr>
+                </ClickableRow>
               );
             })}
-            {rows.length === 0 && empty(7)}
+            {rows.length === 0 && empty(6)}
           </tbody>
         </table>
       </DesktopTable>

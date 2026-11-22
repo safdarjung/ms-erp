@@ -5,7 +5,7 @@ import { setQuotationStatusAction } from './actions';
 
 export function QuotationStatusSelect({ id, status }: { id: string; status: string }) {
   return (
-    <span className="inline-flex flex-col gap-1">
+    <span className="inline-flex flex-col items-start gap-1">
       <InlineSelect
         value={status}
         ariaLabel="Quotation status"

@@ -119,7 +119,7 @@ const OPTIONS: { value: ThemePreference; label: string; icon: string; hint: stri
   { value: 'system', label: 'Auto', icon: '◐', hint: 'Follow the phone / PC setting' },
 ];
 
-/** Compact three-way segmented control; every segment is a 44px thumb target. */
+/** Compact three-way segmented control; every segment is a 44px thumb target on phones. */
 export function ThemeToggle({ className = '' }: { className?: string }) {
   const { preference, resolved, setPreference } = useTheme();
   return (
@@ -133,7 +133,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
             onClick={() => setPreference(o.value)}
             aria-pressed={active}
             title={o.value === 'system' ? `${o.hint} (now ${resolved})` : o.hint}
-            className={`flex-1 min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors ${
+            className={`flex-1 min-w-[44px] min-h-[44px] md:min-h-[32px] inline-flex items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors ${
               active ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink'
             }`}
           >

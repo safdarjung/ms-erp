@@ -4,6 +4,7 @@ import { getCustomerStatementData } from '@/lib/queries-print';
 import { agingBuckets, buildLedger, parseIsoDay } from '@/lib/statement-ledger';
 import { renderStatementHTML, type StatementData } from '@/pdf/statement-template';
 import { formatDate } from '@/lib/format';
+import { company } from '@/pdf/build-document';
 
 // Renders a customer's statement of account (ledger of bills and payments) on
 // the letterhead. ?from=YYYY-MM-DD&to=YYYY-MM-DD picks the period (default:
@@ -49,13 +50,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ customerId:
   })));
 
   const doc: StatementData = {
-    company: {
-      name: lh?.name ?? 'M.S. ENTERPRISES',
-      factory: lh?.factory ?? '',
-      office: lh?.office ?? '',
-      gstin: lh?.gstin ?? '',
-      bank: lh?.bank ?? { name: '', acNo: '', ifsc: '' },
-    },
+    company: company(lh),
     customer: {
       name: cust.name,
       addressLines: cust.address ? [cust.address] : [],
