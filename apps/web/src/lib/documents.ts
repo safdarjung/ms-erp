@@ -2,12 +2,13 @@ import 'server-only';
 import {
   computeGst, formatINR, isInterstate, parseLetterhead,
   type InvoiceInput, type QuotationInput, type OrderInput, type PaymentInput, type LeadStage, type ColumnDef,
-  type Letterhead,
+  type Letterhead, type HeaderField,
 } from '@ms/core';
 import {
   customer, lead, quotation, quotationItem, salesOrder, orderItem, taxInvoice, taxInvoiceItem, payment,
-  tenant, issueDocNumber, eq, sum, sql, type Tx,
+  tenant, docSequence, issueDocNumber, DOC_PREFIX, eq, and, ne, sum, sql, type Tx,
 } from '@ms/db';
+import { autoNumberParts } from './doc-number';
 
 // Document creation cores, shared by the form server actions and the AI agent
 // executors so numbering, GST math and locking never drift between the two.
@@ -87,7 +88,7 @@ export async function insertQuotationTx(
     placeOfSupply: cust.stateCode, isInterstate: interstate, status: 'draft', validityDays: d.validityDays,
     subtotal: String(totals.subtotal), cgst: String(totals.cgst), sgst: String(totals.sgst),
     igst: String(totals.igst), grandTotal: String(totals.grand), terms: d.terms, notes: d.notes,
-    columnDefs: d.columnDefs ?? [], createdBy: u.userId,
+    columnDefs: d.columnDefs ?? [], headerFields: d.headerFields ?? [], createdBy: u.userId,
   }).returning({ id: quotation.id });
 
   await tx.insert(quotationItem).values(d.items.map((it, i) => ({
@@ -116,7 +117,8 @@ export async function insertInvoiceTx(
     placeOfSupply: cust.stateCode, isInterstate: interstate,
     subtotal: String(totals.subtotal), cgst: String(totals.cgst), sgst: String(totals.sgst),
     igst: String(totals.igst), grandTotal: String(totals.grand),
-    terms: d.terms, notes: d.notes, status: 'issued', columnDefs: d.columnDefs ?? [], createdBy: u.userId,
+    terms: d.terms, notes: d.notes, status: 'issued', columnDefs: d.columnDefs ?? [],
+    headerFields: d.headerFields ?? [], createdBy: u.userId,
   }).returning({ id: taxInvoice.id });
 
   await tx.insert(taxInvoiceItem).values(d.items.map((it, i) => ({
@@ -131,6 +133,10 @@ export async function insertInvoiceTx(
 }
 
 export type DocEdit = {
+  /** New document number (renamed in place); checked for clashes before saving. */
+  number?: string;
+  /** When present, REPLACES the extra header-box lines (delivery, kind attn…). */
+  headerFields?: HeaderField[];
   docDate?: string;
   validityDays?: number;
   poRef?: string;
@@ -146,6 +152,28 @@ export type DocEdit = {
   }[];
 };
 
+/**
+ * Refuse a document-number rename that would clash: a number another document
+ * of the same kind already has, or an auto-format number (QT/26-27/0012) the
+ * sequence hasn't issued yet — the app would give that one out again later.
+ */
+export async function assertDocNumberFree(
+  tx: Tx, tenantId: string, kind: 'quotation' | 'invoice', id: string, number: string,
+): Promise<void> {
+  const table = kind === 'quotation' ? quotation : taxInvoice;
+  const noun = kind === 'quotation' ? 'quotation' : 'bill';
+  const [taken] = await tx.select({ id: table.id }).from(table)
+    .where(and(eq(table.tenantId, tenantId), eq(table.number, number), ne(table.id, id))).limit(1);
+  if (taken) throw new Error(`${number} is already used by another ${noun} — pick a different number.`);
+  const auto = autoNumberParts(DOC_PREFIX[kind]!, number);
+  if (!auto) return;
+  const [seq] = await tx.select({ n: docSequence.nextNumber }).from(docSequence)
+    .where(and(eq(docSequence.tenantId, tenantId), eq(docSequence.docType, kind), eq(docSequence.fy, auto.fy))).limit(1);
+  if (auto.n > (seq?.n ?? 0)) {
+    throw new Error(`${number} hasn't been reached yet — the app would give that number to a new ${noun} later. Pick a number that's already been used up, or a different style (e.g. MSE/${auto.fy}/${auto.n}).`);
+  }
+}
+
 /** Edit a quotation in place (same number). Items replace wholesale; GST recomputes. */
 export async function updateQuotationTx(
   tx: Tx, u: U, id: string, d: DocEdit,
@@ -155,6 +183,11 @@ export async function updateQuotationTx(
   if (q.convertedInvoiceId) throw new Error(`${q.number} already has a bill and can't be changed.`);
 
   const set: Record<string, unknown> = { updatedAt: new Date() };
+  if (d.number !== undefined && d.number !== q.number) {
+    await assertDocNumberFree(tx, u.tenantId, 'quotation', id, d.number);
+    set.number = d.number;
+  }
+  if (d.headerFields !== undefined) set.headerFields = d.headerFields;
   if (d.docDate !== undefined) set.docDate = new Date(d.docDate);
   if (d.validityDays !== undefined) set.validityDays = d.validityDays;
   if (d.terms !== undefined) set.terms = d.terms;
@@ -180,7 +213,7 @@ export async function updateQuotationTx(
     })));
   }
   await tx.update(quotation).set(set).where(eq(quotation.id, id));
-  return { number: q.number, grand };
+  return { number: (set.number as string | undefined) ?? q.number, grand };
 }
 
 /** Edit a tax invoice in place (same number). Items replace wholesale; GST recomputes. */
@@ -192,6 +225,11 @@ export async function updateInvoiceTx(
   if (inv.status === 'cancelled') throw new Error(`${inv.number} is cancelled and can't be changed.`);
 
   const set: Record<string, unknown> = { updatedAt: new Date() };
+  if (d.number !== undefined && d.number !== inv.number) {
+    await assertDocNumberFree(tx, u.tenantId, 'invoice', id, d.number);
+    set.number = d.number;
+  }
+  if (d.headerFields !== undefined) set.headerFields = d.headerFields;
   if (d.docDate !== undefined) set.docDate = new Date(d.docDate);
   if (d.poRef !== undefined) set.poRef = d.poRef;
   if (d.terms !== undefined) set.terms = d.terms;
@@ -216,7 +254,7 @@ export async function updateInvoiceTx(
     })));
   }
   await tx.update(taxInvoice).set(set).where(eq(taxInvoice.id, id));
-  return { number: inv.number, grand };
+  return { number: (set.number as string | undefined) ?? inv.number, grand };
 }
 
 // ── Sales orders ────────────────────────────────────────────────────────────
@@ -447,7 +485,7 @@ export async function duplicateQuotationTx(
     tenantId: u.tenantId, number, docDate: when, customerId: q.customerId,
     placeOfSupply: q.placeOfSupply, isInterstate: q.isInterstate, status: 'draft', validityDays: q.validityDays,
     subtotal: q.subtotal, cgst: q.cgst, sgst: q.sgst, igst: q.igst, grandTotal: q.grandTotal,
-    terms: q.terms, notes: q.notes, columnDefs: q.columnDefs, createdBy: u.userId,
+    terms: q.terms, notes: q.notes, columnDefs: q.columnDefs, headerFields: q.headerFields, createdBy: u.userId,
   }).returning({ id: quotation.id });
 
   await tx.insert(quotationItem).values(qitems.map((it) => ({

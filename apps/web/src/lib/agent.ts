@@ -5,12 +5,12 @@ import { proformaNumber } from './format';
 import { applyPrintSettings, printSettingChanges, printSettingsInput, printSettingsOf } from './print-settings';
 import {
   computeGst, isInterstate, formatINR,
-  customerInput, leadInput, quotationInput, invoiceInput, quotationItemInput, invoiceItemInput, columnDef,
+  customerInput, leadInput, quotationInput, invoiceInput, quotationItemInput, invoiceItemInput, columnDef, headerFieldsField,
   INVOICE_SETTABLE_STATUSES, LEAD_ACTIVITY_TYPES, LEAD_STAGE_LABELS, LEAD_STAGES, QUOTATION_SETTABLE_STATUSES,
   ORDER_CATEGORIES, MATERIAL_OWNERSHIP, ORDER_SETTABLE_STATUSES, PAYMENT_METHODS, orderInput, splitColumns, MAX_DOC_COLUMNS,
   QUOTATION_STATUS_LABELS, INVOICE_STATUS_LABELS, ORDER_STATUS_LABELS, ORDER_CATEGORY_LABELS,
   MATERIAL_OWNERSHIP_LABELS, PAYMENT_METHOD_LABELS,
-  type LeadStage, type ColumnDef, type QuotationStatus, type InvoiceStatus, type OrderStatus,
+  type LeadStage, type ColumnDef, type HeaderField, type QuotationStatus, type InvoiceStatus, type OrderStatus,
   type OrderCategory, type MaterialOwnership, type PaymentMethod,
 } from '@ms/core';
 import {
@@ -27,8 +27,9 @@ import {
   convertQuotationTx, convertQuotationToOrderTx, convertOrderToInvoiceTx,
   recordPaymentTx, deletePaymentTx, insertOrderTx,
   getSupplierStateCode, insertInvoiceTx, insertQuotationTx, readLetterhead, writeLetterhead,
-  updateInvoiceTx, updateOrderTx, updateQuotationTx, createLeadRecord,
+  updateInvoiceTx, updateOrderTx, updateQuotationTx, createLeadRecord, assertDocNumberFree,
 } from './documents';
+import { cleanDocNumber } from './doc-number';
 import {
   applyDocEdits, diffDocLines, resolveAttributes, MAX_DOC_LINES,
   type DocLine, type DocColumn, type EditOp,
@@ -84,8 +85,12 @@ const recordPaymentInputZ = z.object({
 const paymentIdOnly = z.object({ id: uuidField });
 const orderStatusInput = z.object({ id: uuidField, status: z.enum(ORDER_SETTABLE_STATUSES) });
 const customerStatusInput = z.object({ id: uuidField, status: z.enum(['active', 'archived']) });
+// varchar(30) in the DB; checked for clashes at staging and again when saved.
+const docNumberField = z.string().trim().min(1, 'Type the new number').max(30, 'Number is too long (max 30 characters)');
 const updateQuotationDocInput = z.object({
   id: uuidField,
+  number: docNumberField.optional(),
+  headerFields: headerFieldsField.optional(),
   docDate: dateOnly.optional(),
   validityDays: z.coerce.number().int().min(1).max(365).optional(),
   terms: z.string().trim().max(4000).optional(),
@@ -95,6 +100,8 @@ const updateQuotationDocInput = z.object({
 });
 const updateInvoiceDocInput = z.object({
   id: uuidField,
+  number: docNumberField.optional(),
+  headerFields: headerFieldsField.optional(),
   docDate: dateOnly.optional(),
   poRef: z.string().trim().max(40).optional(),
   terms: z.string().trim().max(4000).optional(),
@@ -314,6 +321,7 @@ const FIELD_LABELS: Record<string, string> = {
   deliveryDate: 'Delivery date', orderCategory: 'Category', materialOwnership: 'Material', method: 'Payment method',
   reference: 'Reference', status: 'Status', description: 'Description', qty: 'Qty', rate: 'Rate (₹)', gstRate: 'GST %',
   hsn: 'HSN code', uom: 'Unit', groupLabel: 'Part', columnDefs: 'Extra columns', type: 'Type',
+  number: 'Number', headerFields: 'Header lines', label: 'Header label', value: 'Header value',
 };
 const ACTIVITY_NOUN: Record<string, string> = { call: 'call note', email: 'email note', meeting: 'meeting note', note: 'note' };
 const withArticle = (noun: string) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
@@ -438,6 +446,22 @@ const withMoney = (title: string, amount: number) => `${title} · ${formatINR(am
 const orderValue = (items: { qty: number; rate: number }[]) => r2(items.reduce((s, it) => s + it.qty * it.rate, 0));
 
 /** "Terms: 4 lines → 6 lines" style summary for a replaced prose field. */
+const headerText = (fields: HeaderField[] | null | undefined) =>
+  (fields ?? []).map((f) => `${f.label}: ${f.value}`).join(' · ');
+
+/** Header lines the model sent, tolerating a JSON string; undefined = keep what's there. */
+function readHeaderFields(v: unknown): unknown {
+  if (typeof v === 'string') { try { return JSON.parse(v); } catch { return v; } }
+  return v;
+}
+
+function headerChange(before: HeaderField[] | null | undefined, after: HeaderField[] | undefined): KV | undefined {
+  if (after === undefined) return undefined;
+  const b = headerText(before), a = headerText(after);
+  if (b === a) return undefined;
+  return { label: 'Header lines', value: a ? `changes to: ${a}` : 'all removed' };
+}
+
 function proseChange(label: string, before: string | null | undefined, after: string | undefined): KV | undefined {
   if (after === undefined) return undefined;
   const b = (before ?? '').trim(), a = after.trim();
@@ -581,6 +605,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         docDate: input.docDate || todayIST(),
         terms: realNewlines(input.terms),
         notes: realNewlines(input.notes),
+        headerFields: readHeaderFields(input.headerFields),
         items: folded.items,
         columnDefs: folded.columnDefs,
       });
@@ -590,6 +615,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       push(details, 'Customer', cust.name);
       push(details, 'Date', d.docDate);
       push(details, 'Validity', `${d.validityDays} days`);
+      push(details, 'Header lines', headerText(d.headerFields));
       push(details, 'GST', gstLine(interstate));
       pushProse(details, d);
       if (d.proforma) push(details, 'Prints as', PROFORMA_NOTE);
@@ -614,6 +640,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         proforma: input.proforma === true,
         terms: input.terms !== undefined ? realNewlines(input.terms) : (q.terms ?? undefined),
         notes: input.notes !== undefined ? realNewlines(input.notes) : (q.notes ?? undefined),
+        headerFields: input.headerFields !== undefined ? readHeaderFields(input.headerFields) : (q.headerFields ?? []),
         items: resolved.items,
         columnDefs: resolved.columnDefs,
       });
@@ -624,6 +651,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       push(details, 'Customer', cust.name + (d.customerId !== q.customerId ? ' (a different customer)' : ''));
       push(details, 'Date', d.docDate);
       push(details, 'Validity', `${d.validityDays} days`);
+      push(details, 'Header lines', headerText(d.headerFields));
       push(details, 'GST', gstLine(interstate));
       pushProse(details, d);
       if (d.proforma) push(details, 'Prints as', PROFORMA_NOTE);
@@ -655,8 +683,11 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       if (q.convertedOrderId) throw new Error(hasOrder(q.number, await orderNumber(tx, q.convertedOrderId)));
       const current = await loadDocLines(tx, 'quotation', q.id);
       const resolved = resolveDocItems(current, q.columnDefs ?? [], input);
+      const newNumber = cleanDocNumber(input.number);
       const d = parseOrThrow(updateQuotationDocInput, {
         id,
+        number: newNumber && newNumber !== q.number ? newNumber : undefined,
+        headerFields: input.headerFields !== undefined ? readHeaderFields(input.headerFields) : undefined,
         docDate: input.docDate || isoDay(q.docDate),
         validityDays: input.validityDays || q.validityDays,
         terms: input.terms !== undefined ? realNewlines(input.terms) : (q.terms ?? undefined),
@@ -664,7 +695,10 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         items: resolved.items,
         columnDefs: resolved.columnDefs,
       });
+      if (d.number) await assertDocNumberFree(tx, q.tenantId, 'quotation', q.id, d.number);
       const details: KV[] = [];
+      if (d.number) push(details, 'Number', `${q.number} → ${d.number}`);
+      const h = headerChange(q.headerFields, d.headerFields); if (h) details.push(h);
       if (d.docDate !== isoDay(q.docDate)) push(details, 'Date', `${isoDay(q.docDate)} → ${d.docDate}`);
       if (d.validityDays !== q.validityDays) push(details, 'Validity', `${q.validityDays} → ${d.validityDays} days`);
       const t = proseChange('Terms', q.terms, d.terms); if (t) details.push(t);
@@ -751,8 +785,11 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
       if (inv.status === 'cancelled') throw new Error(`${inv.number} is cancelled and can’t be changed.`);
       const current = await loadDocLines(tx, 'invoice', inv.id);
       const resolved = resolveDocItems(current, inv.columnDefs ?? [], input);
+      const newNumber = cleanDocNumber(input.number);
       const d = parseOrThrow(updateInvoiceDocInput, {
         id,
+        number: newNumber && newNumber !== inv.number ? newNumber : undefined,
+        headerFields: input.headerFields !== undefined ? readHeaderFields(input.headerFields) : undefined,
         docDate: input.docDate || isoDay(inv.docDate),
         poRef: input.poRef !== undefined ? input.poRef : (inv.poRef ?? undefined),
         terms: input.terms !== undefined ? realNewlines(input.terms) : (inv.terms ?? undefined),
@@ -760,7 +797,10 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         items: resolved.items,
         columnDefs: resolved.columnDefs,
       });
+      if (d.number) await assertDocNumberFree(tx, inv.tenantId, 'invoice', inv.id, d.number);
       const details: KV[] = [];
+      if (d.number) push(details, 'Number', `${inv.number} → ${d.number}`);
+      const h = headerChange(inv.headerFields, d.headerFields); if (h) details.push(h);
       if (d.docDate !== isoDay(inv.docDate)) push(details, 'Date', `${isoDay(inv.docDate)} → ${d.docDate}`);
       if ((d.poRef ?? '') !== (inv.poRef ?? '')) push(details, 'PO number', `${inv.poRef || '—'} → ${d.poRef || '—'}`);
       const t = proseChange('Terms', inv.terms, d.terms); if (t) details.push(t);
@@ -772,6 +812,7 @@ async function buildStage(tx: Tx, kind: string, input: Record<string, unknown>, 
         push(details, 'Previous total', formatINR(inv.grandTotal));
       }
       const warnings = [
+        d.number ? `GST bill numbers must run in sequence with no gaps or repeats. Renumber ${inv.number} only if it hasn’t gone into a GST return or reached the customer.` : undefined,
         resolved.replaced ? `All lines of ${inv.number} will be replaced by the list shown.` : undefined,
         resolved.changes.length ? `This changes an issued GST bill (${inv.number}). Make sure it isn’t already in your GST return.` : undefined,
         inv.status === 'paid' && resolved.changes.length ? 'This bill is marked Paid — changing the amount may no longer match the payment received.' : undefined,
@@ -997,7 +1038,7 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
 type DocRow = {
   id: string; number: string; docDate: Date; customerId: string; status: string; columnDefs: ColumnDef[] | null;
   isInterstate?: boolean; subtotal?: string; cgst?: string; sgst?: string; igst?: string; grandTotal?: string;
-  validityDays?: number; terms?: string | null; notes?: string | null;
+  validityDays?: number; terms?: string | null; notes?: string | null; headerFields?: HeaderField[] | null;
   convertedInvoiceId?: string | null; convertedOrderId?: string | null;
   dueDate?: Date | null; poRef?: string | null; quotationId?: string | null; orderId?: string | null;
   deliveryDate?: Date | null; orderCategory?: string; materialOwnership?: string; totalValue?: string;
@@ -1084,6 +1125,7 @@ export async function getDocumentSnapshot(user: CurrentUser, input: GetDocumentI
         parts,
         terms: row.terms ?? '',
         notes: row.notes ?? '',
+        ...(kind === 'order' ? {} : { headerFields: row.headerFields ?? [] }),
       };
 
       if (kind === 'order') {

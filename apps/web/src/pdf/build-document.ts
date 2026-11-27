@@ -1,4 +1,4 @@
-import { amountInWords, stateLabel, type Letterhead } from '@ms/core';
+import { amountInWords, stateLabel, type HeaderField, type Letterhead } from '@ms/core';
 import { buildTaxLines, type DocumentData } from './document-template';
 import { formatDate, proformaNumber } from '@/lib/format';
 
@@ -58,6 +58,10 @@ const itemsOf = (items: ItemRow[], tooling: boolean): DocumentData['items'] => i
   attributes: i.attributes ?? undefined,
 }));
 
+/** The document's own extra header lines (delivery, kind attn…), after the standard rows. */
+const withHeaderFields = (meta: DocumentData['meta'], fields: HeaderField[] | null | undefined) =>
+  [...meta, ...(fields ?? []).map((f) => ({ label: f.label, value: f.value }))];
+
 const termsOf = (terms: string | null, lh: Letterhead | null) =>
   terms ? terms.split(/\r?\n|\\n/).filter((l) => l.trim()) : (lh?.defaultTerms ?? []);
 
@@ -66,6 +70,7 @@ export function invoiceDocumentData(data: {
     number: string; docDate: Date; poRef: string | null; placeOfSupply: string | null; isInterstate: boolean; type: string;
     subtotal: string; cgst: string; sgst: string; igst: string; roundOff: string; grandTotal: string;
     terms: string | null; notes: string | null; columnDefs: DocumentData['columns'] | null;
+    headerFields?: HeaderField[] | null;
   };
   items: ItemRow[];
   customer: CustomerRow;
@@ -82,7 +87,7 @@ export function invoiceDocumentData(data: {
     layout: layoutOf(lh, true),
     buyer: buyer(cust),
     number: inv.number,
-    meta,
+    meta: withHeaderFields(meta, inv.headerFields),
     columns: inv.columnDefs ?? [],
     items: itemsOf(items, false),
     totals: {
@@ -104,6 +109,7 @@ export function quotationDocumentData(data: {
     number: string; docDate: Date; validityDays: number; placeOfSupply: string | null; isInterstate: boolean;
     subtotal: string; cgst: string; sgst: string; igst: string; grandTotal: string;
     terms: string | null; notes: string | null; columnDefs: DocumentData['columns'] | null;
+    headerFields?: HeaderField[] | null;
   };
   items: ItemRow[];
   customer: CustomerRow;
@@ -125,7 +131,7 @@ export function quotationDocumentData(data: {
     layout: layoutOf(lh, false),
     buyer: buyer(cust),
     number: proforma ? proformaNumber(q.number) : q.number,
-    meta,
+    meta: withHeaderFields(meta, q.headerFields),
     columns: q.columnDefs ?? [],
     items: itemsOf(items, true),
     totals: {

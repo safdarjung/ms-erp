@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   pgTable, uuid, text, varchar, timestamp, boolean, integer, numeric, jsonb, index, uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { ColumnDef } from '@ms/core';
+import type { ColumnDef, HeaderField } from '@ms/core';
 
 // Standard audit timestamps (fresh builders per table).
 const ts = () => ({
@@ -191,6 +191,8 @@ export const quotation = pgTable('quotation', {
   notes: text('notes'),
   // User-defined descriptive columns for this doc's item table: [{ id, label }].
   columnDefs: jsonb('column_defs').$type<ColumnDef[]>().notNull().default(sql`'[]'::jsonb`),
+  // Extra header-box lines printed beside Date (delivery time, kind attn, payment…).
+  headerFields: jsonb('header_fields').$type<HeaderField[]>().notNull().default(sql`'[]'::jsonb`),
   convertedOrderId: uuid('converted_order_id'),
   convertedInvoiceId: uuid('converted_invoice_id'),
   createdBy: uuid('created_by'),
@@ -283,6 +285,8 @@ export const taxInvoice = pgTable('tax_invoice', {
   terms: text('terms'),
   notes: text('notes'),
   columnDefs: jsonb('column_defs').$type<ColumnDef[]>().notNull().default(sql`'[]'::jsonb`),
+  // Extra header-box lines printed beside Date (delivery time, kind attn, payment…).
+  headerFields: jsonb('header_fields').$type<HeaderField[]>().notNull().default(sql`'[]'::jsonb`),
   createdBy: uuid('created_by'),
   ...ts(),
 }, (t) => ({ tenantIdx: index('tax_invoice_tenant_idx').on(t.tenantId) }));

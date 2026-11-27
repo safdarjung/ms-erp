@@ -3,7 +3,7 @@ import { financialYear } from '@ms/core';
 import { docSequence } from './schema';
 import type { Tx } from './client';
 
-const PREFIX: Record<string, string> = {
+export const DOC_PREFIX: Record<string, string> = {
   quotation: 'QT', order: 'SO', proforma: 'PI', invoice: 'INV', challan: 'DC',
 };
 
@@ -18,7 +18,7 @@ export async function issueDocNumber(
   when: Date = new Date(),
 ): Promise<string> {
   const fy = financialYear(when);
-  const prefix = PREFIX[docType] ?? 'DOC';
+  const prefix = DOC_PREFIX[docType] ?? 'DOC';
   const rows = await tx
     .insert(docSequence)
     .values({ tenantId, docType, fy, prefix, nextNumber: 1 })

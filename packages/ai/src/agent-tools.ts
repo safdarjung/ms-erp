@@ -209,6 +209,27 @@ const editsProp: JsonSchemaProp = {
   items: EDIT_OP,
 };
 
+// Extra lines in the document's header box (beside Date / Valid Until).
+const headerFieldsProp: JsonSchemaProp = {
+  type: 'array',
+  description:
+    'Extra lines printed in the header box beside Date — delivery time, kind attention, subject, payment terms, enquiry ref, transport, etc. ' +
+    'e.g. [{"label":"Delivery","value":"4–5 weeks from PO"},{"label":"Kind Attn.","value":"Mr Sharma"}]. ' +
+    'Always the FULL new list (read the current one with get_document first): keep the lines that stay, change/add/remove the rest; [] removes all. Omit to keep as is. Max 8.',
+  items: {
+    type: 'object',
+    properties: {
+      label: { type: 'string', description: 'Short label, e.g. "Delivery", "Kind Attn.", "Subject", "Payment"' },
+      value: { type: 'string', description: 'What prints beside it' },
+    },
+    required: ['label', 'value'],
+  },
+};
+const numberProp = (noun: string): JsonSchemaProp => ({
+  type: 'string',
+  description: `New ${noun} number exactly as it should print (e.g. "QT/26-27/0045" or "MSE/Q/2026/45"). ONLY when the user asks to change the number; omit otherwise. Must not clash with another ${noun}.`,
+});
+
 const uuidOptional = (what: string): JsonSchemaProp => ({
   type: 'string',
   description: `UUID of the ${what} (from a query result / current page) — optional`,
@@ -291,6 +312,7 @@ export const ACTION_TOOLS: ActionToolDef[] = [
       validityDays: { type: 'integer', description: 'Offer validity in days (default 15)' },
       terms: { type: 'string', description: 'Terms & conditions, one per line' },
       notes: { type: 'string' },
+      headerFields: headerFieldsProp,
       proforma: {
         type: 'boolean',
         description:
@@ -305,11 +327,14 @@ export const ACTION_TOOLS: ActionToolDef[] = [
     name: 'update_quotation',
     description:
       'Edit an existing quotation (same number). Lines: pass `edits` (line-level ops against the current lines — read them with get_document first) ' +
-      'or, only when rebuilding the whole document, `items` (REPLACES every line). Header: terms, notes, date, validity — omit to keep. ' +
-      'Totals & GST recompute automatically; the user sees a change list and can fine-tune on the card. Converted / ordered quotations are locked.',
+      'or, only when rebuilding the whole document, `items` (REPLACES every line). Header: number, date, validity, header lines (delivery time, kind attn…), terms, notes — omit to keep. ' +
+      'Totals & GST recompute automatically; the user sees a change list and can fine-tune on the card. Converted / ordered quotations are locked. ' +
+      'Letterhead, bank details, colours and the standard terms for ALL documents are update_print_layout; the customer name/address/GSTIN printed is update_customer.',
     permission: 'quotation.edit',
     properties: {
       id: uuid('quotation'),
+      number: numberProp('quotation'),
+      headerFields: headerFieldsProp,
       docDate: { type: 'string', description: 'New document date YYYY-MM-DD (omit to keep)' },
       validityDays: { type: 'integer' },
       terms: { type: 'string', description: 'Full replacement terms, one per line (omit to keep)' },
@@ -333,6 +358,7 @@ export const ACTION_TOOLS: ActionToolDef[] = [
       validityDays: { type: 'integer', description: 'Omit to keep the source validity' },
       terms: { type: 'string', description: 'Replacement terms, one per line (omit to copy)' },
       notes: { type: 'string', description: 'Replacement notes (omit to copy)' },
+      headerFields: { ...headerFieldsProp, description: 'Replacement header lines (delivery time, kind attn…) — omit to copy the source\'s' },
       proforma: {
         type: 'boolean',
         description:
@@ -372,6 +398,7 @@ export const ACTION_TOOLS: ActionToolDef[] = [
       poRef: { type: 'string', description: "Customer's PO reference, if any" },
       terms: { type: 'string', description: 'Terms, one per line' },
       notes: { type: 'string', description: 'Note printed on the invoice (optional)' },
+      headerFields: headerFieldsProp,
       items: itemsProp(false),
     },
     required: ['customerId', 'items'],
@@ -380,11 +407,14 @@ export const ACTION_TOOLS: ActionToolDef[] = [
     name: 'update_invoice',
     description:
       'Edit an existing tax invoice / bill (same number). Lines: pass `edits` (line-level ops against the current lines — read them with get_document first) ' +
-      'or, only when rebuilding the whole document, `items` (REPLACES every line). Header: terms, notes, date, PO ref — omit to keep. ' +
-      'Tax figures recompute automatically; the user sees a change list and can fine-tune on the card. Cancelled invoices are locked.',
+      'or, only when rebuilding the whole document, `items` (REPLACES every line). Header: number, date, PO ref, header lines (delivery, vehicle no., kind attn…), terms, notes — omit to keep. ' +
+      'Tax figures recompute automatically; the user sees a change list and can fine-tune on the card. Cancelled invoices are locked. ' +
+      'GST bill numbers should stay in sequence — change one only when the user clearly asks.',
     permission: 'invoice.edit',
     properties: {
       id: uuid('invoice'),
+      number: numberProp('bill'),
+      headerFields: headerFieldsProp,
       docDate: { type: 'string', description: 'New document date YYYY-MM-DD (omit to keep)' },
       poRef: { type: 'string' },
       terms: { type: 'string', description: 'Full replacement terms, one per line (omit to keep)' },

@@ -46,6 +46,17 @@ export const columnDef = z.object({
 });
 export type ColumnDef = z.infer<typeof columnDef>;
 
+// An extra line in a document's header box beside Date / Valid Until — e.g.
+// "Delivery: 4–5 weeks from PO", "Kind Attn: Mr Sharma", "Payment: 50% advance".
+export const MAX_HEADER_FIELDS = 8;
+export const headerField = z.object({
+  label: z.string().trim().min(1, 'Name the header line or remove it').max(40, 'Header label is too long (max 40 characters)'),
+  value: z.string().trim().min(1, 'Fill in the header line or remove it').max(160, 'Header value is too long (max 160 characters)'),
+});
+export type HeaderField = z.infer<typeof headerField>;
+export const headerFieldsField = z.array(headerField)
+  .max(MAX_HEADER_FIELDS, `You can add up to ${MAX_HEADER_FIELDS} header lines`);
+
 // Custom-column values for a single row, keyed by columnDef.id → free text.
 // Generous cap — these are descriptive; over-long values are clamped upstream.
 const rowAttributes = z.record(z.string().max(2000)).default({});
@@ -83,6 +94,7 @@ export const invoiceInput = z.object({
   notes: notesField,
   items: z.array(invoiceItemInput).min(1, 'Add at least one item with a description'),
   columnDefs: columnDefsField,
+  headerFields: headerFieldsField.default([]),
 });
 export type InvoiceInput = z.infer<typeof invoiceInput>;
 
@@ -103,6 +115,7 @@ export const quotationInput = z.object({
   notes: notesField,
   items: z.array(quotationItemInput).min(1, 'Add at least one item with a description'),
   columnDefs: columnDefsField,
+  headerFields: headerFieldsField.default([]),
 });
 export type QuotationInput = z.infer<typeof quotationInput>;
 
